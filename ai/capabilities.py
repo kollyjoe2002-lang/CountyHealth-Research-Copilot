@@ -11,7 +11,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Mapping
 
-REGISTRY_VERSION = "1.3.0-phase6.0"
+REGISTRY_VERSION = "1.3.1-packet1"
 
 
 class Source(str, Enum):
@@ -194,7 +194,8 @@ _DEFAULT_STRATUM = (("race_id", 1), ("sex_id", 3), ("age_group_id", 38))
 
 _ENTRIES = [
     _legacy("get_bmi_summary", "bmi_summary", _I, _C,
-            ("check_county_profile",), restrictions=("BMI indicators, not YLL",)),
+            ("check_county_profile",), restrictions=("BMI indicators, not YLL",),
+            fixed_filters=_DEFAULT_STRATUM),
     *(_legacy(fn, op, _I, _C, ("check_county_profile",),
               restrictions=("Both sexes; Total race; age 20+, age-standardized view",),
               fixed_filters=_DEFAULT_STRATUM)

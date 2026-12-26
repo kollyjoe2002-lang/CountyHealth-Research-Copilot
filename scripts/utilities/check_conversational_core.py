@@ -232,11 +232,15 @@ class ConversationalCoreChecks(unittest.TestCase):
         self.assertEqual(intent.cause_name, 'Diabetes')
         self.assertEqual(intent.county_name, 'Milwaukee County')
         self.assertIs(second.response.reason, R.YEAR_REQUIRED)
-        with patch('ai.research_assistant.resolve_plan', side_effect=OSError('no warehouse')):
+        # A snapshot year cannot silently become the full trend interval.
+        with patch('ai.research_assistant.resolve_plan') as resolver:
             third = run_research_turn('2019', state=second.state, now=102)
         self.assertEqual(restore(third.state.intent_json).year, 2019)
         self.assertEqual(restore(third.state.intent_json).evidence_domain, 'PLACES_IHME')
-        self.assertIs(third.response.reason, R.INFRASTRUCTURE_UNAVAILABLE)
+        self.assertIs(third.response.reason, R.TEMPORAL_CONSTRAINT_UNSUPPORTED)
+        self.assertIsNone(third.outcome.evidence_bundle)
+        resolver.assert_not_called()
+        self.execute.assert_not_called()
 
     def test_missing_year_followup_full_pipeline_reruns(self):
         first = self.turn(request('Compare women ages 40-44 and 60-64 for stroke.', year=None))

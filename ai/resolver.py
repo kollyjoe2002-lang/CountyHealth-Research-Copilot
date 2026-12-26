@@ -258,7 +258,7 @@ def resolve_cause(
     for shorthand, preferred_names in (
         shorthand_map.items()
     ):
-        if shorthand in normalized_question:
+        if matched_name is None and shorthand in normalized_question:
             for preferred_name in preferred_names:
                 preferred_match = causes.loc[
                     causes["cause_name"]
@@ -974,7 +974,7 @@ def resolve_demographic_groups(
             "The demographic dimension is unresolved."
         )
 
-    if len(requested_groups) < 2:
+    if len(requested_groups) != 2:
         raise ResolutionError(
             "Two demographic groups are required."
         )
@@ -1045,7 +1045,7 @@ def resolve_demographic_groups(
         )
     )
     
-    for requested_name in requested_groups[:2]:
+    for requested_name in requested_groups:
         normalized_requested = (
             requested_name
             .strip()
@@ -1128,6 +1128,9 @@ def resolve_plan(
         if plan.resolved_context.get("resolved_query") is not None and plan.resolved_context.get("availability_receipt") is not None:
             from ai.multidimensional_integration import validate_plan_identity
             validate_plan_identity(plan)
+        return plan
+
+    if plan.unresolved_items:
         return plan
 
     question_text = (
@@ -1909,6 +1912,14 @@ def resolve_plan(
         plan.unresolved_items.append(
             str(exc)
         )
+
+    if plan.constraint_contract is not None and not plan.unresolved_items:
+        from ai.constraint_contract import bind_catalog_resolution, ConstraintViolation
+        try:
+            plan.constraint_contract = bind_catalog_resolution(plan, plan.constraint_contract)
+        except ConstraintViolation as exc:
+            plan.resolved_context["failure_reason"] = exc.reason
+            plan.unresolved_items.append(str(exc))
 
     # Remove duplicated unresolved messages.
     plan.unresolved_items = list(

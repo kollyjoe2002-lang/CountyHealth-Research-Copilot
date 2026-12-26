@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ai.constraint_contract import ConstraintContract
 
 from ai.conversation_contracts import ConversationResponse, FailureReason
 
@@ -42,6 +45,7 @@ class ClassifiedQuestion:
         default_factory=dict
     )
     explanation: str = ""
+    constraint_contract: ConstraintContract | None = None
 
 
 @dataclass
@@ -136,6 +140,7 @@ class AnalysisPlan:
     assumptions: list[str] = field(default_factory=list)
     unresolved_items: list[str] = field(default_factory=list)
     resolved_context: dict[str, Any] = field(default_factory=dict)
+    constraint_contract: ConstraintContract | None = None
 
 
 @dataclass

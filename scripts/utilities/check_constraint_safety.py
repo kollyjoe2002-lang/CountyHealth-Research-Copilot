@@ -1,0 +1,204 @@
+"""Packet 1 offline safety regressions. No API key or real warehouse required."""
+from dataclasses import replace
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from ai.models import (AnalysisIntent as I, ResearchQuestion, SemanticAnalysisRequest,
+                       ClassifiedQuestion, RequestPolicyDecision as D)
+from ai.conversation_contracts import FailureReason as R
+from ai.request_policy import apply_request_policy
+from ai.semantic_adapter import semantic_request_to_classified
+from ai.planner import build_analysis_plan
+from ai.constraint_contract import assert_plan_bindings, bind_catalog_resolution, ConstraintViolation
+from ai.capabilities import CAPABILITIES, CapabilityState
+
+
+def request(text, intent=I.COUNTY_CAUSE_SNAPSHOT, **kw):
+    defaults = dict(cause_name="Stroke", county_name="Milwaukee County",
+                    evidence_domain="IHME", year=2019)
+    defaults.update(kw)
+    return SemanticAnalysisRequest(ResearchQuestion(text), intent, 1.0, **defaults)
+
+
+def plan_for(req):
+    policy = apply_request_policy(req)
+    assert policy.decision is D.EXECUTE, policy
+    classified = semantic_request_to_classified(policy.request, original_request=req)
+    plan = build_analysis_plan(classified)
+    assert not plan.unresolved_items, plan.unresolved_items
+    return classified, plan
+
+
+class ConstraintSafety(unittest.TestCase):
+    def test_incident_and_other_population_drops(self):
+        for text, intent, county, cause, date in (
+            ("Heart disease among women in Milwaukee County", I.COUNTY_CAUSE_SNAPSHOT, "Milwaukee County", "heart disease", {}),
+            ("Heart disease among Black residents in Milwaukee County", I.COUNTY_CAUSE_SNAPSHOT, "Milwaukee County", "heart disease", {}),
+            ("Health profile of women in Milwaukee County", I.COUNTY_PROFILE, "Milwaukee County", None, {}),
+            ("Counties with highest stroke burden among women", I.COUNTY_RANKING, None, "Stroke", {}),
+            ("How heart disease changed among women in Milwaukee County in 2000–2019", I.TREND_COMPARISON, "Milwaukee County", "heart disease", dict(year=None, start_year=2000, end_year=2019)),
+        ):
+            dimension, group = ("Race / ethnicity", "Black") if "Black" in text else ("Sex", "Women")
+            for parsed in (True, False):
+                with self.subTest(text=text, parsed=parsed):
+                    req = request(text, intent, county_name=county, cause_name=cause,
+                                  demographic_dimension=dimension if parsed else None,
+                                  demographic_groups=[group] if parsed else [], **date)
+                    outcome = apply_request_policy(req)
+                    self.assertEqual(outcome.decision, D.REJECT)
+                    self.assertEqual(outcome.failure_reason, R.POPULATION_CONSTRAINT_UNSUPPORTED)
+
+    def test_state_dropped_by_parser_or_planner(self):
+        for scope in ("Wisconsin", None):
+            req = request("Which Wisconsin counties have highest stroke burden?",
+                          I.COUNTY_RANKING, county_name=None, geographic_scope=scope)
+            result = apply_request_policy(req)
+            self.assertEqual(result.decision, D.REJECT)
+            self.assertEqual(result.failure_reason, R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+
+    def test_geography_and_time_and_source_constraints(self):
+        cases = [
+            (request("Compare stroke between men and women in Milwaukee County", I.DEMOGRAPHIC_DISPARITY,
+                     demographic_dimension="Sex", demographic_groups=["Men", "Women"]), R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED),
+            (request("Stroke in 2018 and 2019"), R.TEMPORAL_CONSTRAINT_UNSUPPORTED),
+            (request("Stroke in 2018 and 2019", start_year=2018), R.TEMPORAL_CONSTRAINT_UNSUPPORTED),
+            (request("Trend in stroke in 2000, 2010 and 2019", I.TREND_COMPARISON,
+                     year=None, start_year=2000, end_year=2019), R.TEMPORAL_CONSTRAINT_UNSUPPORTED),
+            (request("Trend in stroke in 2019", I.TREND_COMPARISON), R.TEMPORAL_CONSTRAINT_UNSUPPORTED),
+            (request("Stroke incidence in Milwaukee County"), R.UNCONSUMED_REQUEST_CONSTRAINT),
+            (request("CDC PLACES stroke in Milwaukee County"), R.UNCONSUMED_REQUEST_CONSTRAINT),
+            (request("Stroke prevalence in Milwaukee County"), R.UNCONSUMED_REQUEST_CONSTRAINT),
+            (request("Top 5 counties for stroke", I.COUNTY_RANKING, county_name=None), R.UNCONSUMED_REQUEST_CONSTRAINT),
+            (request("Profile of Milwaukee County focused on stroke", I.COUNTY_PROFILE), R.UNCONSUMED_REQUEST_CONSTRAINT),
+            (request("Compare stroke among men, women, and both sexes", I.DEMOGRAPHIC_DISPARITY,
+                     county_name=None, demographic_dimension="Sex", demographic_groups=["Men", "Women", "Both"]), R.POPULATION_CONSTRAINT_UNSUPPORTED),
+            (request("Compare women and men for stroke", I.DEMOGRAPHIC_DISPARITY,
+                     county_name=None, demographic_dimension="Sex", demographic_groups=["Women", "Both"]), R.POPULATION_CONSTRAINT_UNSUPPORTED),
+        ]
+        for req, reason in cases:
+            with self.subTest(question=req.question.raw_text):
+                result = apply_request_policy(req)
+                self.assertEqual(result.decision, D.REJECT)
+                self.assertEqual(result.failure_reason, reason)
+
+    def test_existing_places_rejection(self):
+        result = apply_request_policy(request("CDC PLACES stroke among women", evidence_domain="PLACES",
+                    demographic_dimension="Sex", demographic_groups=["Women"]))
+        self.assertEqual(result.failure_reason, R.DEMOGRAPHIC_COMBINATION_UNSUPPORTED)
+
+    def test_all_nine_routes_bind(self):
+        cases = [
+            request("Stroke in Milwaukee County", year=None),
+            request("CDC PLACES stroke prevalence in Milwaukee County in 2019", evidence_domain="PLACES"),
+            request("Profile of Milwaukee County", I.COUNTY_PROFILE, cause_name=None),
+            request("How has stroke changed in Milwaukee County?", I.TREND_COMPARISON, year=None),
+            request("Compare CDC PLACES and IHME stroke trends in Milwaukee County", I.TREND_COMPARISON,
+                    year=None, start_year=2018, end_year=2019, evidence_domain="PLACES_IHME"),
+            request("Which counties have highest stroke burden?", I.COUNTY_RANKING, county_name=None, direction="highest"),
+            request("Compare men and women for stroke", I.DEMOGRAPHIC_DISPARITY, county_name=None,
+                    demographic_dimension="Sex", demographic_groups=["Men","Women"]),
+            request("Compare CDC PLACES and IHME stroke disparity by sex for men and women", I.DEMOGRAPHIC_DISPARITY,
+                    county_name=None, demographic_dimension="Sex", demographic_groups=["Men","Women"], evidence_domain="PLACES_IHME"),
+            request("Compare CDC PLACES and IHME stroke across rural and metropolitan counties", I.RURALITY_COMPARISON,
+                    county_name=None, evidence_domain="PLACES_IHME"),
+        ]
+        for req in cases:
+            with self.subTest(question=req.question.raw_text):
+                _, plan = plan_for(req)
+                assert_plan_bindings(plan, plan.constraint_contract)
+                self.assertTrue(all(c.observed is None for c in plan.constraint_contract.constraints))
+
+    def test_planner_bypass_and_tamper(self):
+        bad = ClassifiedQuestion(ResearchQuestion("Stroke among women"), I.COUNTY_CAUSE_SNAPSHOT, 1,
+              {"years":[2019], "dimension":"Sex", "demographic_groups":["Women"]})
+        plan = build_analysis_plan(bad)
+        self.assertFalse(plan.steps)
+        self.assertEqual(plan.resolved_context["failure_reason"], R.POPULATION_CONSTRAINT_UNSUPPORTED)
+        classified, plan = plan_for(request("Stroke in Milwaukee County"))
+        classified.extracted_entities["years"] = [2018]
+        self.assertFalse(build_analysis_plan(classified).steps)
+        step = plan.steps[-1]
+        step.parameters["year"] = 2018
+        with self.assertRaises(ConstraintViolation):
+            assert_plan_bindings(plan, plan.constraint_contract)
+
+    def test_resolved_bindings_and_route_tamper(self):
+        _, plan = plan_for(request("Stroke in Milwaukee County"))
+        step = plan.steps[-1]
+        step.parameters.update(fips="55079", cause_id=494)
+        plan.resolved_context.update(fips="55079", cause_id=494)
+        plan.constraint_contract = bind_catalog_resolution(plan, plan.constraint_contract)
+        assert_plan_bindings(plan, plan.constraint_contract, resolved=True)
+        step.parameters["fips"] = "01001"
+        plan.resolved_context["fips"] = "01001"
+        with self.assertRaises(ConstraintViolation):
+            assert_plan_bindings(plan, plan.constraint_contract, resolved=True)
+        step.parameters["fips"] = "55079"
+        plan.resolved_context["fips"] = "55079"
+        step.parameters["limit"] = 5
+        with self.assertRaises(ConstraintViolation):
+            assert_plan_bindings(plan, plan.constraint_contract, resolved=True)
+        _, trend = plan_for(request("Stroke trend", I.TREND_COMPARISON, year=None))
+        trend.steps.pop()
+        with self.assertRaises(ConstraintViolation):
+            assert_plan_bindings(trend, trend.constraint_contract)
+
+    def test_actual_pipeline_rejects_before_resolution_or_execution(self):
+        from ai.research_assistant import run_research_assistant
+        from scripts.utilities.check_conversational_core import Parser
+        req = request("Heart disease among women in Milwaukee County",
+                      demographic_dimension="Sex", demographic_groups=["Women"])
+        with patch("ai.research_assistant.persist_research_telemetry"), \
+             patch("ai.research_assistant.resolve_plan") as resolver, \
+             patch("ai.research_assistant.execute_plan") as executor:
+            result = run_research_assistant(req.question.raw_text, semantic_parser=Parser(req),
+                                            conversation_mode=True)
+            self.assertEqual(result.status, "reject")
+            self.assertEqual(result.failure_reason, R.POPULATION_CONSTRAINT_UNSUPPORTED)
+            self.assertIsNone(result.evidence_bundle)
+            resolver.assert_not_called()
+            executor.assert_not_called()
+
+    def test_actual_resolver_and_executor_binding(self):
+        import pandas as pd
+        from ai.resolver import resolve_plan
+        from ai.executor import execute_plan
+        req = request("Stroke in Milwaukee County in 2019")
+        classified, plan = plan_for(req)
+        with patch("ai.resolver.resolve_county", return_value={"fips":"55079", "location_name":"Milwaukee County"}), \
+             patch("ai.resolver.resolve_cause", return_value={"cause_id":494, "cause_name":"Stroke"}):
+            resolved = resolve_plan(classified, plan)
+        self.assertFalse(resolved.unresolved_items, resolved.unresolved_items)
+        self.assertEqual(dict(resolved.constraint_contract.resolved_ids), {"county":"55079", "cause":494})
+        with patch.dict("ai.executor.APPROVED_FUNCTIONS"):
+            from ai.executor import APPROVED_FUNCTIONS
+            from unittest.mock import Mock
+            fn = Mock(return_value=pd.DataFrame([{"fips":"55079", "year":2019, "cause_id":494}]))
+            APPROVED_FUNCTIONS["get_county_cause_record"] = fn
+            execute_plan(resolved)
+            fn.assert_called_once_with(fips="55079", cause_id=494, year=2019)
+            fn.reset_mock()
+            resolved.steps[-1].parameters["year"] = 2018
+            with self.assertRaises(ConstraintViolation):
+                execute_plan(resolved)
+            fn.assert_not_called()
+
+    def test_exact_cause_precedes_shorthand(self):
+        import pandas as pd
+        from ai.resolver import resolve_cause
+        catalog = pd.DataFrame([{"cause_id":1, "cause_name":"Ischemic heart disease"},
+                                {"cause_id":2, "cause_name":"Hypertensive heart disease"}])
+        self.assertEqual(resolve_cause("Hypertensive heart disease", catalog=catalog)["cause_id"], 2)
+        self.assertEqual(resolve_cause("heart disease", catalog=catalog)["cause_id"], 1)
+
+    def test_no_activation(self):
+        for key in ("sex_age", "sex_rurality", "age_rurality"):
+            self.assertEqual(CAPABILITIES[key].state, CapabilityState.PLANNED)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

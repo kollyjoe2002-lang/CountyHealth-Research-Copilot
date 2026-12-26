@@ -4,6 +4,7 @@ from time import perf_counter
 
 from ai.entailment_judge import OpenAIEntailmentJudge, validate_model_entailment
 from ai.executor import execute_plan
+from ai.constraint_contract import ConstraintViolation
 from ai.interpreter import build_interpretation_input
 from ai.interpretation_validator import validate_interpretation_result
 from ai.models import (
@@ -254,7 +255,7 @@ def run_research_assistant(
             )
 
         classified = semantic_request_to_classified(
-            policy_result.request
+            policy_result.request, original_request=semantic_request
         )
 
         validate_question(
@@ -310,6 +311,14 @@ def run_research_assistant(
                 )
             )
 
+        if not resolved_plan.resolved_context.get("multidimensional"):
+            from ai.constraint_contract import assert_plan_bindings
+            from ai.conversation_contracts import FailureReason
+            if resolved_plan.constraint_contract is None:
+                raise ConstraintViolation(FailureReason.UNCONSUMED_REQUEST_CONSTRAINT,
+                                          "The resolved assistant plan has no constraint contract.")
+            assert_plan_bindings(resolved_plan, resolved_plan.constraint_contract, resolved=True)
+
         evidence = (execute_plan(resolved_plan, fixture_context=fixture_context)
                     if resolved_plan.resolved_context.get("multidimensional") else execute_plan(resolved_plan))
 
@@ -347,6 +356,14 @@ def run_research_assistant(
 
     except ResearchAssistantError:
         raise
+
+    except ConstraintViolation as exc:
+        from ai.models import RequestPolicyResult
+        return finalize(ResearchAssistantOutcome(
+            status="reject", semantic_request=semantic_request,
+            policy_result=RequestPolicyResult(semantic_request, RequestPolicyDecision.REJECT,
+                                              str(exc), failure_reason=exc.reason),
+            rejection_reason=str(exc), failure_reason=exc.reason))
 
     except Exception as exc:
         if conversation_mode:

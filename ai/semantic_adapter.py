@@ -8,6 +8,7 @@ from ai.models import (
 
 def semantic_request_to_classified(
     request: SemanticAnalysisRequest,
+    *, original_request: SemanticAnalysisRequest | None = None,
 ) -> ClassifiedQuestion:
     """
     Convert a validated semantic interpretation into the existing
@@ -73,7 +74,7 @@ def semantic_request_to_classified(
             "evidence_domain"
         ] = request.evidence_domain
 
-    return ClassifiedQuestion(
+    classified = ClassifiedQuestion(
         question=request.question,
         intent=request.intent,
         confidence=request.confidence,
@@ -83,3 +84,9 @@ def semantic_request_to_classified(
             + request.explanation
         ),
     )
+
+    if request.multidimensional is None:
+        from ai.constraint_contract import contract_for, check_semantic
+        check_semantic(original_request or request)
+        classified.constraint_contract = contract_for(classified, original=original_request or request)
+    return classified

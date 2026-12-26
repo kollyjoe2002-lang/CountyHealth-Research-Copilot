@@ -80,6 +80,20 @@ def build_analysis_plan(
                             list(resolution.query.assumptions) if resolution.query else [],
                             list(resolution.unresolved), context)
 
+    from ai.constraint_contract import contract_for, assert_plan_bindings, ConstraintViolation
+    try:
+        # Recompute compatibility even when a caller supplies a contract.
+        current_contract = contract_for(classified)
+        contract = classified.constraint_contract or current_contract
+        if (contract.intent, contract.source, contract.route) != (current_contract.intent, current_contract.source, current_contract.route) or {
+            c.name: c.canonical for c in contract.constraints
+        } != {c.name: c.canonical for c in current_contract.constraints}:
+            from ai.conversation_contracts import FailureReason
+            raise ConstraintViolation(FailureReason.UNCONSUMED_REQUEST_CONSTRAINT, "Classified constraints changed after binding.")
+    except ConstraintViolation as exc:
+        return AnalysisPlan(classified.question, classified.intent, [],
+                            unresolved_items=[str(exc)], resolved_context={"failure_reason": exc.reason})
+
     intent = classified.intent
     entities = classified.extracted_entities
     evidence_domain = entities.get(
@@ -567,7 +581,7 @@ def build_analysis_plan(
             "The question does not map to a supported analysis intent."
         )
 
-    return AnalysisPlan(
+    plan = AnalysisPlan(
     question=classified.question,
     intent=intent,
     steps=steps,
@@ -577,3 +591,11 @@ def build_analysis_plan(
         "evidence_domain": evidence_domain,
     },
 )
+    plan.constraint_contract = contract
+    try:
+        assert_plan_bindings(plan, contract)
+    except ConstraintViolation as exc:
+        plan.steps.clear()
+        plan.unresolved_items.append(str(exc))
+        plan.resolved_context["failure_reason"] = exc.reason
+    return plan

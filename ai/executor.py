@@ -288,6 +288,10 @@ def execute_plan(
             + "; ".join(plan.unresolved_items)
         )
 
+    if plan.constraint_contract is not None:
+        from ai.constraint_contract import assert_plan_bindings
+        assert_plan_bindings(plan, plan.constraint_contract, resolved=True)
+
     evidence_items: list[EvidenceItem] = []
     warnings: list[str] = []
 

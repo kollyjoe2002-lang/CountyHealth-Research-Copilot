@@ -329,6 +329,16 @@ def apply_request_policy(
             R.YEAR_UNAVAILABLE,
         )
 
+    # Check material constraints before defaults can erase their meaning.
+    # Missing comparison fields continue through the existing clarification path.
+    from ai.constraint_contract import check_semantic, ConstraintViolation
+    if not (request.intent is AnalysisIntent.DEMOGRAPHIC_DISPARITY and
+            (not request.demographic_dimension or len(request.demographic_groups) < 2)):
+        try:
+            check_semantic(request)
+        except ConstraintViolation as exc:
+            return _reject(request, str(exc), exc.reason)
+
     assumptions: list[str] = []
 
     # ------------------------------------------------------------
