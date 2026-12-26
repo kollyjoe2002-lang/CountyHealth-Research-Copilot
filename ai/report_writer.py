@@ -152,7 +152,7 @@ def _methods_text(
         return (
             f"The analysis compared {group_a_name} with "
             f"{group_b_name} using county-level "
-            "high-BMI-attributable years-of-life-lost rates. "
+            "reported IHME years-of-life-lost rates. "
             f"The comparison dimension was {dimension}. "
             f"The signed disparity gap was calculated as the "
             f"{group_a_name} rate minus the {group_b_name} rate. "
@@ -164,19 +164,19 @@ def _methods_text(
     methods_map = {
         AnalysisIntent.COUNTY_PROFILE: (
             "The analysis combined county-level BMI indicators, "
-            "high-BMI-attributable years-of-life-lost rates, "
+            "reported IHME years-of-life-lost rates, "
             "leading-cause rankings, and long-term cause change. "
             "Only validated current-county records were used."
         ),
         AnalysisIntent.TREND_COMPARISON: (
             "The analysis examined annual county-level "
-            "high-BMI-attributable years-of-life-lost rates over "
+            "reported IHME years-of-life-lost rates over "
             "the requested period. Absolute and relative changes "
             "were calculated from the first and last available years."
         ),
         AnalysisIntent.COUNTY_RANKING: (
             "The analysis ranked harmonized current U.S. counties "
-            "by high-BMI-attributable years-of-life-lost rate for "
+            "by reported IHME years-of-life-lost rate for "
             "the selected cause and year."
         ),
     }
@@ -265,6 +265,12 @@ def _limitations(
             "IHME data-release documentation."
         )
 
+    from ai.scientific_provenance import IHME_PROVENANCE, PLACES_HISTORY, includes_ihme, includes_places
+    if includes_ihme(bundle.context):
+        limitations.append(IHME_PROVENANCE)
+    if includes_places(bundle.context) and bundle.intent == AnalysisIntent.TREND_COMPARISON:
+        limitations.append(PLACES_HISTORY)
+
     if bundle.intent == AnalysisIntent.DEMOGRAPHIC_DISPARITY:
         group_b_name = str(
             bundle.context.get(
@@ -323,10 +329,10 @@ def verify_report(report, *, required=False, export=False):
         for field in ("title", "question", "executive_summary", "methods", "findings", "limitations"):
             if getattr(report, field) != getattr(expected, field):
                 stop("Report content differs from verified evidence.")
-        if export:
-            from app.research_presentation import report_is_safe
-            if not report_is_safe(report):
-                stop("Scientific narrative safeguards prohibit this export.")
+    if export:
+        from app.research_presentation import report_is_safe
+        if not report_is_safe(report):
+            stop("Scientific narrative safeguards prohibit this export.")
 
 
 def report_to_markdown(

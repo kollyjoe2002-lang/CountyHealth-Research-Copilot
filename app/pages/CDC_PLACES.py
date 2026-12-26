@@ -18,8 +18,10 @@ st.set_page_config(page_title='CDC PLACES', page_icon='🏥', layout='wide')
 def main():
     st.title('CDC PLACES')
     st.caption('Explore modeled county prevalence. Choose a health concept and county; EpiCounty resolves the identifiers.')
+    from ai.scientific_provenance import PLACES_HISTORY
+    st.caption(PLACES_HISTORY)
     st.info('PLACES confidence intervals describe modeled prevalence. Release year and underlying measurement year are different. Catalog availability does not establish complete coverage.')
-    analysis = st.selectbox('Analysis', ['County snapshot', 'County measure trend', 'National county ranking'])
+    analysis = st.selectbox('Analysis', ['County snapshot', 'County measure history', 'National county ranking'])
     try:
         measures = catalog.places_measures()
         if not measures:
@@ -56,7 +58,7 @@ def main():
                         'crude_ci_upper','age_adjusted_prevalence','age_adjusted_ci_lower','age_adjusted_ci_upper','carry_forward','missing_reason']],
                         hide_index=True, width='stretch')
                 show_provenance(metadata)
-        elif analysis == 'County measure trend':
+        elif analysis == 'County measure history':
             years = catalog.places_years(measure.measure_id, catalog.YearPolicy.TREND, fips=county.fips) if ready else ()
             # Empty defaults require an explicit year selection, never another year.
             if any(y not in years for y in st.session_state.get('places_trend_years', [])):
@@ -65,12 +67,12 @@ def main():
             if ready and not years:
                 st.warning('No measurement years satisfy this county/measure policy. Execution is disabled.')
             st.caption('History retains release years and carry-forward flags. Carry-forward observations are not independent new measurements. The page measurement-year policy is 2018–2023.')
-            if st.button('Run trend', type='primary', disabled=not ready or not selected):
+            if st.button('Show observations', type='primary', disabled=not ready or not selected):
                 frame = controller.places_trend(county, measure, selected)
                 if frame.empty:
                     st.warning('No history records were returned for the exact selection.')
                 else:
-                    st.line_chart(frame.set_index('measurement_year')[['age_adjusted_prevalence']])
+                    st.scatter_chart(frame, x='measurement_year', y='age_adjusted_prevalence')
                     st.dataframe(frame[['release_year','measurement_year','age_adjusted_prevalence',
                         'age_adjusted_ci_lower','age_adjusted_ci_upper','carry_forward','missing_reason']], hide_index=True, width='stretch')
                 metadata.update({'Capability': 'get_places_county_measure_trend', 'Measurement years': list(selected), 'Release years': sorted(frame['release_year'].dropna().astype(int).unique().tolist()),

@@ -160,22 +160,23 @@ def turn_status(turn):
     return 'Clarification needed'
 
 
-def narrative_is_safe(text):
+def narrative_is_safe(text, *, places_history=False):
     """Do not publish legacy prose that upgrades unknown IHME semantics.
 
     This supplements canonical entailment; it neither edits claims nor produces
     replacement analytical language. Unsafe narratives/exports are withheld.
     """
-    from ai.multidimensional_evidence import validate_language
+    from ai.scientific_provenance import validate_scientific_language
     try:
-        validate_language(text)
+        validate_scientific_language(text, places_history=places_history)
         return True
     except ValueError:
         return False
 
 
 def report_is_safe(report):
-    return all(narrative_is_safe(t) for t in (report.title, report.executive_summary,
+    from ai.scientific_provenance import is_places_history
+    return all(narrative_is_safe(t, places_history=is_places_history(report.evidence.context, report.evidence.intent)) for t in (report.title, report.executive_summary,
         report.methods, *report.findings, *report.limitations))
 
 

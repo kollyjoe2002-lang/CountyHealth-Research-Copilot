@@ -73,12 +73,11 @@ def interpret_evidence_bundle(
             interpretation_input
         )
 
-        if bundle.context.get("multidimensional"):
-            from ai.multidimensional_evidence import validate_language
-            trusted = set(interpretation_input.limitations + interpretation_input.warnings)
-            for text in result.limitations + result.warnings + result.follow_up_questions:
-                if text not in trusted:
-                    validate_language(text)
+        from ai.scientific_provenance import validate_scientific_language, is_places_history
+        trusted = set(interpretation_input.limitations + interpretation_input.warnings)
+        for text in result.limitations + result.warnings + result.follow_up_questions:
+            if text not in trusted:
+                validate_scientific_language(text, places_history=is_places_history(bundle.context, bundle.intent))
 
         validate_interpretation_result(
             interpretation_input,
@@ -113,9 +112,13 @@ def interpret_evidence_bundle(
     except Exception as exc:
         raise ResearchAssistantError(
             "The research assistant could not produce "
-            f"a validated interpretation: {exc}"
+            "a validated interpretation."
         ) from exc
 
+from ai.runtime_integrity import diagnostic_scope, current_events, record_event
+
+
+@diagnostic_scope
 def run_research_assistant(
     question_text: str,
     *,
@@ -164,6 +167,7 @@ def run_research_assistant(
             perf_counter() - started_at
         ) * 1000.0
 
+        outcome.runtime_diagnostics = current_events()
         persist_research_telemetry(
             outcome,
             latency_ms=latency_ms,
@@ -351,7 +355,22 @@ def run_research_assistant(
             )
 
         except ResearchAssistantError as exc:
-            ai_error = str(exc)
+            record_event("interpretation_validation", error=exc)
+            from ai.scientific_provenance import ScientificLanguageError
+            from ai.entailment_judge import EntailmentJudgeError
+            from ai.semantic_entailment import SemanticEntailmentError
+            # Controlled categories only, never SDK error text or model rationale.
+            chain = []
+            cause = exc
+            while cause is not None and len(chain) < 8:
+                chain.append(cause)
+                cause = cause.__cause__
+            if any(isinstance(e, ScientificLanguageError) for e in chain):
+                ai_error = "Scientific language upgrades unknown source semantics or violates observation safeguards."
+            elif any(isinstance(e, (EntailmentJudgeError, SemanticEntailmentError)) for e in chain):
+                ai_error = "Validated interpretation unavailable: semantic entailment failed."
+            else:
+                ai_error = "Validated interpretation unavailable."
 
         narrative_digest = None
         if evidence.receipt is not None and interpretation_result is not None:
@@ -386,6 +405,7 @@ def run_research_assistant(
             rejection_reason=str(exc), failure_reason=exc.reason))
 
     except Exception as exc:
+        record_event("orchestration", error=exc)
         if conversation_mode:
             from ai.models import SemanticAnalysisRequest, AnalysisIntent, RequestPolicyResult
             from ai.conversation_contracts import FailureReason
@@ -398,7 +418,7 @@ def run_research_assistant(
                 failure_reason=FailureReason.INFRASTRUCTURE_UNAVAILABLE))
         raise ResearchAssistantError(
             "The research assistant could not produce "
-            f"a validated orchestration result: {exc}"
+            "a validated orchestration result."
         ) from exc
         
         

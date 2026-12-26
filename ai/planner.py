@@ -516,7 +516,7 @@ def build_analysis_plan(
                         "limit": 10,
                     },
                     purpose=(
-                        "Retrieve the leading high-BMI-attributable causes."
+                        "Retrieve the leading causes by reported IHME YLL rate."
                     ),
                 ),
                 AnalysisStep(

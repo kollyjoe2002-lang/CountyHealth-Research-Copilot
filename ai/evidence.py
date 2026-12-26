@@ -487,7 +487,7 @@ def _interpret_places_ihme_trend(
 
     findings = [
         (
-            f"The cross-source trend contained "
+            f"The cross-source observation history contained "
             f"{len(trend):,} analysis-year observations "
             f"from {first_year} through {last_year}."
         )
@@ -504,53 +504,12 @@ def _interpret_places_ihme_trend(
     )
 
     if not places.empty:
-        places_first = places.iloc[0]
-        places_last = places.iloc[-1]
-
-        places_first_year = int(
-            places_first["analysis_year"]
-        )
-
-        places_last_year = int(
-            places_last["analysis_year"]
-        )
-
-        places_first_value = float(
-            places_first[
-                "places_age_adjusted_prevalence"
-            ]
-        )
-
-        places_last_value = float(
-            places_last[
-                "places_age_adjusted_prevalence"
-            ]
-        )
-
-        places_change = (
-            places_last_value
-            - places_first_value
-        )
-
-        if places_change > 0:
-            places_direction = "increased"
-        elif places_change < 0:
-            places_direction = "decreased"
-        else:
-            places_direction = "did not change"
-
-        findings.append(
-            (
-                "CDC PLACES age-adjusted prevalence "
-                f"{places_direction} from "
-                f"{_format_number(places_first_value)}% "
-                f"in {places_first_year} to "
-                f"{_format_number(places_last_value)}% "
-                f"in {places_last_year}, an absolute change of "
-                f"{_format_number(places_change)} "
-                "percentage points."
-            )
-        )
+        observations = [
+            f"{_format_number(row.places_age_adjusted_prevalence)}% in {int(row.analysis_year)}"
+            for row in places.itertuples()
+        ]
+        findings.append("CDC PLACES age-adjusted prevalence observations: "
+                        + "; ".join(observations) + ".")
 
     ihme = (
         trend.dropna(
@@ -580,29 +539,32 @@ def _interpret_places_ihme_trend(
             ihme_last["ihme_yll_rate"]
         )
 
-        ihme_change = (
-            ihme_last_value
-            - ihme_first_value
-        )
-
-        if ihme_change > 0:
-            ihme_direction = "increased"
-        elif ihme_change < 0:
-            ihme_direction = "decreased"
+        if ihme_first_year == ihme_last_year:
+            findings.append(f"IHME YLL rate observation: {_format_number(ihme_first_value)} in {ihme_first_year}.")
         else:
-            ihme_direction = "did not change"
-
-        findings.append(
-            (
-                f"The IHME YLL rate {ihme_direction} from "
-                f"{_format_number(ihme_first_value)} "
-                f"in {ihme_first_year} to "
-                f"{_format_number(ihme_last_value)} "
-                f"in {ihme_last_year}, an absolute change of "
-                f"{_format_number(ihme_change)} "
-                "YLL-rate units."
+            ihme_change = (
+                ihme_last_value
+                - ihme_first_value
             )
-        )
+
+            if ihme_change > 0:
+                ihme_direction = "increased"
+            elif ihme_change < 0:
+                ihme_direction = "decreased"
+            else:
+                ihme_direction = "did not change"
+
+            findings.append(
+                (
+                    f"The IHME YLL rate {ihme_direction} from "
+                    f"{_format_number(ihme_first_value)} "
+                    f"in {ihme_first_year} to "
+                    f"{_format_number(ihme_last_value)} "
+                    f"in {ihme_last_year}, an absolute change of "
+                    f"{_format_number(ihme_change)} "
+                    "YLL-rate units."
+                )
+            )
 
     overlap = trend.loc[
         trend["same_year_overlap"].fillna(False).astype(bool)
@@ -640,7 +602,7 @@ def _interpret_places_ihme_trend(
         (
             "CDC PLACES prevalence and IHME YLL rates represent "
             "different measures and are reported separately; "
-            "these descriptive trends do not by themselves "
+            "these separate observations do not by themselves "
             "establish a causal relationship."
         )
     )
@@ -871,7 +833,7 @@ def _interpret_county_profile(
 
             findings.append(
                 (
-                    f"The leading high-BMI-attributable cause was "
+                    f"The leading cause by reported IHME YLL rate was "
                     f"{leading['cause_name']}, with a YLL rate of "
                     f"{_format_number(leading['yll_rate'])}."
                 )
@@ -1148,7 +1110,7 @@ def _interpret_county_cause_snapshot(
 
     if yll_rate is not None:
         findings.append(
-            f"The estimated {cause_name} YLL rate in "
+            f"The estimated {cause_name} IHME YLL rate (source-reported scale) in "
             f"{location_name} in {year} was "
             f"{_format_number(yll_rate)}."
         )
@@ -1171,7 +1133,7 @@ def _interpret_county_cause_snapshot(
             f"{location_name} ranked "
             f"{int(national_rank):,} of "
             f"{int(counties_with_estimate):,} counties "
-            f"nationally for {cause_name} burden."
+            f"nationally by the reported IHME YLL rate for {cause_name}."
         )
 
     if burden_percentile is not None:
@@ -1978,20 +1940,23 @@ def build_evidence_claims(
                 )
 
         elif bundle.intent == AnalysisIntent.TREND_COMPARISON:
-            if "cross-source trend contained" in lowered:
+            if "cross-source observation history contained" in lowered:
                 claim_id = "trend.cross_source_observation_count"
 
             elif (
                 "cdc places age-adjusted prevalence" in lowered
-                and "absolute change" in lowered
+                and "observations:" in lowered
             ):
-                claim_id = "trend.places_prevalence_change"
+                claim_id = "trend.places_prevalence_observations"
 
             elif (
                 "ihme yll rate" in lowered
                 and "absolute change" in lowered
             ):
                 claim_id = "trend.ihme_yll_change"
+
+            elif "ihme yll rate observation:" in lowered:
+                claim_id = "trend.ihme_yll_observation"
 
             elif "same-year observation" in lowered:
                 claim_id = "trend.same_year_overlap"
@@ -2102,7 +2067,7 @@ def build_evidence_claims(
             elif lowered.startswith("overweight prevalence"):
                 claim_id = "profile.overweight_prevalence"
 
-            elif "leading high-bmi-attributable cause" in lowered:
+            elif "leading cause by reported ihme yll rate" in lowered:
                 claim_id = "profile.leading_cause"
 
             elif "largest long-term increase" in lowered:
@@ -2133,4 +2098,10 @@ def build_evidence_claims(
             )
         )
 
+    from ai.scientific_provenance import IHME_PROVENANCE, PLACES_HISTORY, includes_ihme, includes_places
+    if includes_ihme(bundle.context):
+        claims.append(EvidenceClaim("source.ihme_provenance", IHME_PROVENANCE,
+                                    "source_provenance", units="unknown"))
+    if includes_places(bundle.context) and bundle.intent == AnalysisIntent.TREND_COMPARISON:
+        claims.append(EvidenceClaim("source.places_history", PLACES_HISTORY, "source_provenance"))
     return claims

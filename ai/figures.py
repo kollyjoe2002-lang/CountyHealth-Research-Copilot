@@ -190,7 +190,7 @@ def _build_trend_figure(
             )
 
     axis.set_title(
-        "Annual High-BMI-Attributable YLL Rate"
+        "Annual Reported IHME YLL Rate"
     )
 
     years = (
@@ -422,7 +422,7 @@ def _build_county_profile_figure(
     bundle: EvidenceBundle,
 ):
     """
-    Build a horizontal bar chart of leading attributable causes
+    Build a horizontal bar chart of leading causes by reported IHME YLL rate
     for the selected county.
     """
     dataframe = _find_dataframe(
@@ -486,7 +486,7 @@ def _build_county_profile_figure(
     )
 
     axis.set_title(
-        "Leading High-BMI-Attributable Causes"
+        "Leading Causes by Reported IHME YLL Rate"
     )
 
     axis.set_xlabel(
@@ -544,6 +544,11 @@ def build_evidence_figure(
         )
 
     figure = builder(bundle)
+    from ai.scientific_provenance import includes_ihme
+    if includes_ihme(bundle.context):
+        figure.text(0.5, 0.01, "IHME reported scale; risk attribution and rate-unit scale unverified.",
+                    ha="center", va="bottom", fontsize=8)
+        figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.15))
     if bundle.receipt is not None:
         from matplotlib.text import Text
         from ai.multidimensional_evidence import validate_language

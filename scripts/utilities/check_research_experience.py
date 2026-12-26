@@ -389,7 +389,7 @@ class ResearchExperienceChecks(unittest.TestCase):
         outcome=ResearchAssistantOutcome('answer',req,RequestPolicyResult(req,RequestPolicyDecision.EXECUTE,'fixture presentation'),resolved_plan=plan,evidence_bundle=evidence,
             interpretation_result=InterpretationResult(GroundedAnswer('DIRECT ANSWER MUST BE WITHHELD',[]),[],[],[]))
         turn=ResearchTurn(outcome,None,None)
-        report=SimpleNamespace(title='Test report',executive_summary='YLL evidence',methods='High-BMI-attributable YLL rate',findings=[],limitations=[])
+        report=SimpleNamespace(title='Test report',executive_summary='YLL evidence',methods='High-BMI-attributable YLL rate',findings=[],limitations=[],evidence=evidence)
         with patch('app.research_conversation.load_capability_catalog',return_value=CapabilityCatalog()), \
              patch('app.research_conversation.run_research_turn',return_value=turn), \
              patch('ai.report_writer.write_research_report',return_value=report):
@@ -431,7 +431,7 @@ class ResearchExperienceChecks(unittest.TestCase):
         evidence = execute(plan)
         outcome = ResearchAssistantOutcome("answer",req,RequestPolicyResult(req,RequestPolicyDecision.EXECUTE,"fixture"),
             resolved_plan=plan,evidence_bundle=evidence)
-        report = SimpleNamespace(title="Test report",executive_summary="YLL evidence",methods="High-BMI-attributable rate",findings=[],limitations=[])
+        report = SimpleNamespace(title="Test report",executive_summary="YLL evidence",methods="High-BMI-attributable rate",findings=[],limitations=[],evidence=evidence)
         with patch("app.research_conversation.load_capability_catalog",return_value=CapabilityCatalog()), \
              patch("app.research_conversation.run_research_turn",return_value=ResearchTurn(outcome,None,None)), \
              patch("ai.report_writer.write_research_report",return_value=report):

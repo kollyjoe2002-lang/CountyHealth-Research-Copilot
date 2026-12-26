@@ -221,7 +221,7 @@ def _evidence_title(
 ) -> str:
     title_map = {
         "bmi_summary": "County BMI summary",
-        "top_causes": "Leading attributable causes",
+        "top_causes": "Leading causes by reported IHME YLL rate",
         "long_term_change": "Long-term cause change",
         "county_cause_snapshot": "County disease-burden snapshot",
         "cause_trend": "Cause trend",

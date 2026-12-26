@@ -275,7 +275,7 @@ else:
                 "YLL rate",
                 format="%.1f",
                 help=(
-                    "Estimated years of life lost attributable to high BMI."
+                    "IHME reported YLL rate; risk attribution and rate-unit scale unverified."
                 ),
             ),
             "Lower": st.column_config.NumberColumn(
@@ -714,8 +714,5 @@ else:
 
 st.divider()
 
-st.caption(
-    "YLL rate represents estimated years of life lost attributable "
-    "to high BMI. Estimates include uncertainty and are intended "
-    "for population-health research."
-)
+from ai.scientific_provenance import IHME_PROVENANCE
+st.caption(IHME_PROVENANCE)

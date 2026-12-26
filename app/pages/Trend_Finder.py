@@ -474,8 +474,5 @@ with download_col2:
 
 st.divider()
 
-st.caption(
-    "YLL rate represents estimated years of life lost attributable "
-    "to high BMI. Estimates include uncertainty and are intended for "
-    "population-health research."
-)
+from ai.scientific_provenance import IHME_PROVENANCE
+st.caption(IHME_PROVENANCE)

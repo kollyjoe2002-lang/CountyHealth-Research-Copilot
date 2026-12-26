@@ -197,7 +197,10 @@ def issue_receipt(plan, bundle):
         if key in bundle.context and c.value(name) is not None and bundle.context[key] != c.value(name):
             stop("Context labels disagree with the executed constraint.")
     period = str(c.value("year")) if c.value("year") is not None else f"{c.value('first_year')}–{c.value('last_year')}"
-    executed = [("Operation", c.intent.replace("_", " ").title()), ("Source", c.source), ("Period", period)]
+    operation = ("County observations by source and measurement year"
+                 if c.intent == "trend_comparison" and c.source == "PLACES_IHME"
+                 else c.intent.replace("_", " ").title())
+    executed = [("Operation", operation), ("Source", c.source), ("Period", period)]
     for id_name, label in (("county","County FIPS"), ("cause","Cause ID"), ("measure","Measure ID"),
                            ("group_a","Group A ID"), ("group_b","Group B ID")):
         if id_name in ids: executed.append((label, str(ids[id_name])))

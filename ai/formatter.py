@@ -681,7 +681,7 @@ def table_caption(
         "get_bmi_summary":
             "County BMI Summary",
         "get_top_causes":
-            "Leading High-BMI-Attributable Causes",
+            "Leading Causes by Reported IHME YLL Rate",
         "get_long_term_change":
             "Long-Term Cause Change, 2000–2019",
         "get_county_ranking":

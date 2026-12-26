@@ -953,6 +953,17 @@ initialize_session_state()
 render_internal_test_controls()
 
 st.title('AI Research Assistant')
+from ai.runtime_integrity import validate_configuration, RuntimeConfigurationError, record_event
+try:
+    validate_configuration()
+except RuntimeConfigurationError as exc:
+    record_event("research_page_configuration", error=exc)
+    clear_results()
+    st.session_state['research_conversation_state'] = None
+    st.session_state['research_latest_turn'] = None
+    st.error('AI Research Assistant configuration is unavailable. Other analytical pages remain accessible.')
+    st.stop()
+
 st.caption('Ask a research question, answer a clarification, or explore EpiCounty capabilities. Only the current exchange is retained for display; research intent is bounded by the core session rules.')
 if is_internal_test_session():
     st.warning('INTERNAL TEST MODE — excluded from external-beta telemetry; researcher feedback is disabled.')

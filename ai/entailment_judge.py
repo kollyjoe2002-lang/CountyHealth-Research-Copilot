@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ai.runtime_integrity import make_openai_client, record_event
+
 import json
 
 from ai.models import (
@@ -39,7 +41,7 @@ class OpenAIEntailmentJudge:
             )
 
         self.model = model
-        self.client = OpenAI()
+        self.client = make_openai_client(OpenAI, stage="entailment", model=model)
 
     def judge(
         self,
@@ -129,10 +131,12 @@ Rules:
                 },
             )
         except Exception as exc:
+            record_event("entailment", model=self.model, error=exc)
             raise EntailmentJudgeError(
-                f"Entailment judge request failed: {exc}"
+                "Entailment judge request failed."
             ) from exc
 
+        record_event("entailment", model=self.model, response=response)
         try:
             parsed = json.loads(
                 response.output_text
@@ -147,6 +151,7 @@ Rules:
             ).strip()
 
         except Exception as exc:
+            record_event("entailment", model=self.model, error=exc)
             raise EntailmentJudgeError(
                 "Entailment judge returned an invalid response."
             ) from exc

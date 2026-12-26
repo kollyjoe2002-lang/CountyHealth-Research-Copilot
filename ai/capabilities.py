@@ -11,7 +11,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Mapping
 
-REGISTRY_VERSION = "1.3.1-packet2"
+REGISTRY_VERSION = "1.3.1-packet3"
 
 
 class Source(str, Enum):

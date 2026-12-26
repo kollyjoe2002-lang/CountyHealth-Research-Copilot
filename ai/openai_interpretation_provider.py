@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ai.runtime_integrity import make_openai_client, record_event
+
 import json
 from typing import Any
 
@@ -42,7 +44,7 @@ class OpenAIInterpretationProvider(
             )
 
         self.model = model
-        self.client = OpenAI()
+        self.client = make_openai_client(OpenAI, stage="interpretation", model=model)
 
     def _input_payload(
         self,
@@ -252,6 +254,12 @@ Rules:
    the supplied evidence and intent.
 
 10. Be concise, cautious, and suitable for research use.
+11. IHME risk attribution, rate-unit denominator/scale and source release
+    identity are unverified. Do not supply or infer them. Refer to the
+    source-reported YLL rate, not an all-disease or risk-specific measure.
+12. PLACES history consists of separate modeled observations. State values
+    with their measurement years; never infer direction, change magnitude,
+    improvement, worsening or temporal trend from these observations.
 """
 
         try:
@@ -274,16 +282,19 @@ Rules:
             )
 
         except Exception as exc:
+            record_event("interpretation", model=self.model, error=exc)
             raise InterpretationProviderError(
-                f"OpenAI interpretation request failed: {exc}"
+                "OpenAI interpretation request failed."
             ) from exc
 
+        record_event("interpretation", model=self.model, response=response)
         try:
             parsed = json.loads(
                 response.output_text
             )
 
         except Exception as exc:
+            record_event("interpretation", model=self.model, error=exc)
             raise InterpretationProviderError(
                 "OpenAI returned an unreadable structured response."
             ) from exc

@@ -302,12 +302,11 @@ def _validate_grounded_text(
     *,
     label: str,
 ) -> None:
-    if interpretation_input.context.get("multidimensional"):
-        from ai.multidimensional_evidence import validate_language
-        try:
-            validate_language(text)
-        except ValueError as exc:
-            raise SemanticEntailmentError(str(exc)) from exc
+    from ai.scientific_provenance import validate_scientific_language, is_places_history
+    try:
+        validate_scientific_language(text, places_history=is_places_history(interpretation_input.context, interpretation_input.intent))
+    except ValueError as exc:
+        raise SemanticEntailmentError(str(exc)) from exc
 
     evidence_text = _claim_text(
         interpretation_input,

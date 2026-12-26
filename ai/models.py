@@ -318,6 +318,7 @@ class ResearchAssistantOutcome:
     failure_reason: FailureReason | None = None
     conversation_response: ConversationResponse | None = None
     interpretation_digest: str | None = None
+    runtime_diagnostics: tuple[dict, ...] = ()
 
 class TelemetryOutcome(str, Enum):
     """

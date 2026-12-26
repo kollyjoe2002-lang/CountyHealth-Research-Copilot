@@ -58,7 +58,7 @@ class ReleaseContractChecks(unittest.TestCase):
         self.assertEqual(classify_release([{'gate':name,'status':'PASS'} for name in REQUIRED_RELEASE_GATES],{}),READY_DISABLED)
 
     def test_constraint_safety_gates_are_mandatory(self):
-        for gate in ('check_constraint_safety','check_evidence_integrity'):
+        for gate in ('check_constraint_safety','check_evidence_integrity','check_scientific_runtime_integrity'):
             rows=[{'gate':name,'status':'PASS'} for name in REQUIRED_RELEASE_GATES]
             blocked=[dict(row,status='BLOCKED',release_required=False) if row['gate']==gate else row for row in rows]
             self.assertEqual(classify_release(blocked,{}),NOT_READY)

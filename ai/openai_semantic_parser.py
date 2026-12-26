@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ai.runtime_integrity import make_openai_client, record_event
+
 import json
 
 from ai.multidimensional_request import MULTIDIMENSIONAL_SCHEMA, decode_multidimensional, normalize_multidimensional
@@ -43,7 +45,7 @@ class OpenAISemanticParser:
             )
 
         self.model = model
-        self.client = OpenAI()
+        self.client = make_openai_client(OpenAI, stage="semantic_parser", model=model)
 
     def parse(
         self,
@@ -364,6 +366,7 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
                 },
             )
 
+            record_event("semantic_parser", model=self.model, response=response)
             parsed = json.loads(
                 response.output_text
             )
@@ -439,9 +442,9 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
                     evidence_domain = "IHME"
 
         except Exception as exc:
+            record_event("semantic_parser", model=self.model, error=exc)
             raise SemanticParserError(
-                "Semantic parsing failed: "
-                f"{exc}"
+                "Semantic parsing failed."
             ) from exc
 
         try:
@@ -520,6 +523,7 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
             return request
 
         except Exception as exc:
+            record_event("semantic_parser", model=self.model, error=exc)
             raise SemanticParserError(
                 "Semantic parser returned an invalid "
                 "structured request."

@@ -129,6 +129,9 @@ def build_research_telemetry_event(
         ),
     }
 
+    if outcome.runtime_diagnostics:
+        telemetry_metadata["runtime_diagnostics"] = list(outcome.runtime_diagnostics)
+
     semantic_request = outcome.semantic_request
 
     return ResearchTelemetryEvent(

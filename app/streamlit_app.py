@@ -20,6 +20,13 @@ st.set_page_config(
 
 def main() -> None:
     st.title("EpiCounty")
+    from ai.runtime_integrity import validate_configuration, RuntimeConfigurationError
+    from ai.scientific_provenance import IHME_PROVENANCE
+    st.caption(IHME_PROVENANCE)
+    try:
+        validate_configuration()
+    except RuntimeConfigurationError:
+        st.warning("AI Research Assistant configuration is unavailable; deterministic pages remain accessible.")
 
     st.markdown(
         """
@@ -73,7 +80,7 @@ def main() -> None:
 
             **CDC PLACES**
             - County prevalence snapshots
-            - Prevalence trends
+            - Prevalence observations by measurement year
             - County rankings
             """
         )
@@ -87,7 +94,7 @@ def main() -> None:
             - Adjacent vs non-adjacent rural comparisons
 
             **PLACES + IHME**
-            - Validated county trend comparisons
+            - County observations by source and measurement year
             - Rurality comparisons
             - Demographic disparity context
             """

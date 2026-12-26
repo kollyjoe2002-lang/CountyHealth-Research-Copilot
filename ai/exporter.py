@@ -529,10 +529,10 @@ def _figure_caption(
 
     captions = {
         "county_profile": (
-            "Leading High-BMI-Attributable Causes"
+            "Leading Causes by Reported IHME YLL Rate"
         ),
         "trend_comparison": (
-            "Annual High-BMI-Attributable YLL Rate"
+            "Annual Reported IHME YLL Rate"
         ),
         "county_ranking": (
             "Highest County YLL Rates"
@@ -628,7 +628,7 @@ def _add_research_figure(
     return True
 
 
-def _data_source_note(
+def _legacy_data_source_note(
     report: ResearchReport,
 ) -> str:
     """
@@ -683,6 +683,16 @@ def _data_source_note(
         "Users should consult the original IHME documentation for "
         "authoritative methodological and citation guidance."
     )
+
+
+def _data_source_note(report: ResearchReport) -> str:
+    from ai.scientific_provenance import IHME_PROVENANCE, PLACES_HISTORY, includes_ihme, is_places_history
+    note = _legacy_data_source_note(report)
+    if includes_ihme(report.evidence.context):
+        note += " " + IHME_PROVENANCE
+    if is_places_history(report.evidence.context, report.evidence.intent):
+        note += " " + PLACES_HISTORY
+    return note
 
 
 def build_docx_document(

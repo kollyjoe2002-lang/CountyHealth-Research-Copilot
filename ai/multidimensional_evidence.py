@@ -12,7 +12,7 @@ LIMITATIONS = (
     "IHME risk attribution is unknown pending independent dataset/import provenance verification.",
     "The IHME rate unit scale is unknown; no per-population rate scale is established.",
     "Marginal IHME uncertainty bounds are retained separately; no interval for the contrast was derived.",
-    "County summaries give each available county equal weight; population-weighted national estimates are not established.",
+    "County summaries give each available county equal weight; no national population estimate is established.",
     "Synthetic integration fixtures do not validate real epidemiological coverage or activate public capabilities.",
 )
 
