@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.utilities.qualification_contract import (
     EXPECTED_CHECKS, OFFLINE, inventory_errors, candidate_identity,
     source_fingerprint, validate_outputs, offline_environment, runtime_identity,
+    input_integrity_status,
 )
 from ai.release_readiness import classify_release, REQUIRED_RELEASE_GATES, NOT_READY, READY_DISABLED
 
@@ -89,6 +90,12 @@ class QualificationTests(unittest.TestCase):
             base = Path(d)
             with self.assertRaises(ValueError):
                 validate_outputs(base, base / "logs", [base / "report"], [])
+
+    def test_input_integrity_requires_warehouse(self):
+        self.assertEqual(input_integrity_status(False, {}, {}), "BLOCKED")
+        self.assertEqual(input_integrity_status(True, {}, {}), "BLOCKED")
+        self.assertEqual(input_integrity_status(True, {"0": "a"}, {"0": "a"}), "PASS")
+        self.assertEqual(input_integrity_status(True, {"0": "a"}, {"0": "b"}), "FAIL")
 
     def test_fresh_outputs_permitted(self):
         with tempfile.TemporaryDirectory() as d:

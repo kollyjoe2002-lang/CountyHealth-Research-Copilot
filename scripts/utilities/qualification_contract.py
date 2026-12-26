@@ -199,6 +199,15 @@ def source_fingerprint(path):
             "device": after.st_dev}
 
 
+def input_integrity_status(warehouse_supplied, before, after):
+    """No input-integrity pass without the main actual-development source."""
+    if before != after:
+        return "FAIL"
+    if not warehouse_supplied or not before:
+        return "BLOCKED"
+    return "PASS"
+
+
 def validate_outputs(root, logs, reports, inputs):
     logs = Path(logs)
     reports = [Path(p) for p in reports]

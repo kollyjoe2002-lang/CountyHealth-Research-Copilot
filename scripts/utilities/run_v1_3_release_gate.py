@@ -19,6 +19,7 @@ from ai.release_readiness import classify_release
 from scripts.utilities.qualification_contract import (
     OFFLINE, EXPECTED_CHECKS, inventory_errors, candidate_identity,
     runtime_identity, source_fingerprint, validate_outputs, offline_environment,
+    input_integrity_status,
 )
 API_ONLY={'check_ai_entailment_judge','check_semantic_parser','check_v1_3_live_semantics'}
 API_AND_DATA=set('''check_semantic_full_chain check_semantic_stress_matrix check_ai_full_chain_all_intents
@@ -52,6 +53,7 @@ def main():
     args=parser.parse_args()
     source=args.warehouse.resolve() if args.warehouse else None
     if source and not source.is_file(): parser.error('Explicit source file does not exist')
+    if source and Path(str(source)+'.wal').exists(): parser.error('Explicit source has a WAL; obtain a consistent isolated copy first')
     if len({args.json_output.resolve(),args.markdown_output.resolve()})!=2:
         parser.error('Matrix JSON and Markdown destinations must differ')
     if source and source.is_relative_to(args.logs.resolve()):
@@ -130,12 +132,14 @@ def main():
 
     try:
         after={str(i):source_fingerprint(p) for i,p in enumerate(protected)}
-        unchanged=before==after
+        integrity=input_integrity_status(source is not None,before,after)
     except (OSError,ValueError):
         after={}
-        unchanged=False
-    matrix.append(row('audit_input_integrity','PASS' if unchanged else 'FAIL',
-                      'Explicit input fingerprints unchanged' if unchanged else 'Input changed or became unreadable'))
+        integrity='FAIL'
+    matrix.append(row('audit_input_integrity',integrity,
+                      {'PASS':'Explicit input fingerprints unchanged',
+                       'BLOCKED':'No explicit main warehouse to verify',
+                       'FAIL':'Input changed or became unreadable'}[integrity]))
     end_identity=candidate_identity(ROOT,args.candidate_sha)
     identity_ok=identity['status']=='PASS' and end_identity==identity
     matrix.append(row('candidate_identity','PASS' if identity_ok else
