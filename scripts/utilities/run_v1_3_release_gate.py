@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from ai.activation_validation import assess_warehouse, ActivationProfile, CoverageAcceptance
 from ai.release_readiness import classify_release
 
-OFFLINE=set('''check_capability_registry check_evidence_semantics check_query_contracts
+OFFLINE=set('''check_constraint_safety check_evidence_integrity check_capability_registry check_evidence_semantics check_query_contracts
 check_multidimensional_analytics check_multidimensional_semantic check_conversational_core
 check_research_experience check_activation_contracts check_release_contracts
 check_request_policy check_v1_2_lay_language check_ai_classifier check_ai_planner

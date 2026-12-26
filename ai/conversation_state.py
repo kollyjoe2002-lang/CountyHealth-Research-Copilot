@@ -64,6 +64,7 @@ def restore(payload):
     data['question'] = ResearchQuestion(**data['question'])
     data['intent'] = AnalysisIntent(data['intent'])
     data['multidimensional'] = decode_multidimensional(data.get('multidimensional'))
+    data['constraint_changes'] = tuple(data.get('constraint_changes', ()))
     return SemanticAnalysisRequest(**data)
 
 
@@ -88,8 +89,8 @@ def render(request, previous, updates):
 
     def substitute(old, new):
         nonlocal text
-        if old is not None and str(old).casefold() in text.casefold():
-            text = re.sub(re.escape(str(old)), lambda _: str(new), text, flags=re.I)
+        if old is not None and re.search(r'(?<!\w)' + re.escape(str(old)) + r'(?!\w)', text, re.I):
+            text = re.sub(r'(?<!\w)' + re.escape(str(old)) + r'(?!\w)', lambda _: str(new), text, flags=re.I)
         elif new is not None:
             text += ' ' + str(new)
 
@@ -107,9 +108,77 @@ def render(request, previous, updates):
                                 substitute(before, label)
                 elif new_value is not None and prior_value != new_value:
                     substitute(prior_value, new_value)
+        elif field == 'demographic_groups' and len(old) == len(value):
+            # Replace each group atomically so swapping A/B cannot replace twice.
+            mapping = {str(a).casefold(): str(b) for a,b in zip(old,value)}
+            pattern = r'(?<!\w)(?:' + '|'.join(re.escape(a) for a in mapping) + r')(?!\w)'
+            text = re.sub(pattern, lambda m: mapping[m.group().casefold()], text, flags=re.I)
+            for label in value:
+                if str(label).casefold() not in text.casefold(): text += ' ' + str(label)
         elif value != old:
             substitute(old, value)
     return ResearchQuestion(text)
+
+
+# Explicit commands, not model-inferred permission to broaden an analysis.
+_CLEAR_POPULATION = {"now for everyone", "all residents", "all residents instead",
+                     "use all residents", "remove population restriction",
+                     "clear population constraint", "remove population constraint"}
+_CLEAR_FIELDS = {"clear year": ("year", "start_year", "end_year"),
+                 "remove year restriction": ("year", "start_year", "end_year"),
+                 "clear source": ("evidence_domain",), "clear evidence source": ("evidence_domain",),
+                 "clear county": ("county_name",), "clear geographic scope": ("geographic_scope",)}
+
+
+def removal(prior, command):
+    """Return a narrowly edited proposal, or require a new complete question.
+
+    Never delete an unresolved raw cue or embedded multidimensional filter.
+    The canonical pipeline revalidates every surviving constraint on consent.
+    """
+    from ai.constraint_contract import _POP
+    if prior.multidimensional is not None:
+        return None
+    raw = prior.question.raw_text
+    if command in _CLEAR_POPULATION:
+        if prior.intent in {AnalysisIntent.DEMOGRAPHIC_DISPARITY, AnalysisIntent.RURALITY_COMPARISON}:
+            return None
+        if len(prior.demographic_groups) != 1:
+            return None
+        group = prior.demographic_groups[0]
+        aliases = {"women": r"women|woman|females?|female residents",
+                   "female": r"women|woman|females?|female residents",
+                   "men": r"men|man|males?|male residents",
+                   "male": r"men|man|males?|male residents"}
+        label = aliases.get(group.casefold(), re.escape(group))
+        # Only a complete, explicitly marked subgroup phrase is removable.
+        pattern = r"\b(?:among|for|in|of)\s+(?:" + label + r")(?:\s+residents)?\b"
+        updated, count = re.subn(pattern, "", raw, flags=re.I)
+        if count != 1 or _POP.search(updated):
+            return None
+        updates = {"demographic_dimension": None, "demographic_groups": []}
+    else:
+        fields = _CLEAR_FIELDS[command]
+        updates = {f: None for f in fields if getattr(prior, f) is not None}
+        if not updates: return None
+        updated = raw
+        # Remove only explicit exact field labels; ambiguous wording stays blocked.
+        for field in updates:
+            value = str(getattr(prior, field))
+            if field == "evidence_domain":
+                if value == "PLACES_IHME": return None
+                value = r"(?:CDC\s+)?PLACES" if value == "PLACES" else r"IHME"
+            else:
+                value = re.escape(value)
+            updated = re.sub(r"(?<!\w)(?:" + value + r")(?!\w)", "", updated, flags=re.I)
+    updated = " ".join(updated.split())
+    if not updated: return None
+    change = "; ".join(f"{field}: {getattr(prior, field)} → {value if value is not None and value != [] else 'cleared'}"
+                       for field,value in updates.items())
+    return replace(prior, **updates, question=ResearchQuestion(updated),
+                   constraint_changes=(*prior.constraint_changes, change),
+                   original_question=prior.original_question or prior.question.raw_text,
+                   needs_clarification=False, clarification_question=None)
 
 
 class LazySemanticParser:
@@ -136,12 +205,33 @@ class TurnParser:
         low = text.casefold().rstrip('.!')
         if self.proposed and low in {'confirm', 'confirm change', 'yes, change it'}:
             return restore(self.proposed)
+        if low in {"cancel change", "cancel"}:
+            self.merge_conflict = True
+            return replace(self.prior, needs_clarification=True,
+                clarification_question="Change cancelled. The previous constraints are unchanged.")
+        if low in _CLEAR_POPULATION or low in _CLEAR_FIELDS:
+            candidate = removal(self.prior, low)
+            self.merge_conflict = True
+            if candidate is None:
+                return replace(self.prior, needs_clarification=True,
+                    clarification_question="I cannot remove that constraint without changing or obscuring the analytical operation. Please start a new, complete research question.")
+            self.proposal = snapshot(candidate)
+            return replace(self.prior, needs_clarification=True,
+                clarification_question="Proposed constraint change: " + candidate.constraint_changes[-1] +
+                ". Removing a population restriction uses the existing validated population basis, not necessarily every age or demographic group. Say “confirm change” to apply it, or “cancel change” to retain the previous request.")
+        if self.proposed:
+            self.proposal = self.proposed
+            self.merge_conflict = True
+            return replace(self.prior, needs_clarification=True,
+                clarification_question="A constraint change is pending. Say “confirm change” or “cancel change” before another update.")
+
         if re.search(r'\b(it|that|them|those|same|there)\b', low):
             self.merge_conflict = True
             return replace(self.prior, needs_clarification=True,
                 clarification_question='Please name the field or population you mean; I cannot resolve that reference safely.')
         updates = {}
         disambiguating_county = False
+        parsed_delta = False
         if re.fullmatch(r'(?:change (?:the )?year to |use )?\d{4}', low):
             updates['year'] = int(low[-4:])
         elif self.pending == 'evidence_domain' and low in {'both', 'ihme', 'cdc places', 'places', 'ihme burden', 'cdc places prevalence'}:
@@ -152,6 +242,7 @@ class TurnParser:
             updates['county_name'] = f'{self.prior.county_name or ""} ({text})'
             disambiguating_county = True
         else:
+            parsed_delta = True
             delta = self.parser.parse(question)
             for field in ('cause_name','county_name','year','start_year','end_year','evidence_domain',
                           'geographic_scope','direction','demographic_dimension'):
@@ -182,9 +273,19 @@ class TurnParser:
                     clarification_question='Please specify the field you want to change; the follow-up is ambiguous.')
         merged = replace(self.prior, **updates, needs_clarification=False, clarification_question=None)
         merged = replace(merged, question=render(merged, self.prior, updates))
+        if parsed_delta:
+            # The parser may omit additional lexical constraints in the follow-up.
+            # Carry the delta text into the current intent so policy can veto it.
+            # Ambiguous obsolete phrases can cause a safe refusal; the user can
+            # restate a complete question rather than silently losing a filter.
+            merged = replace(merged, question=ResearchQuestion(
+                merged.question.raw_text + " " + question.raw_text))
         conflicts = [key for key, value in updates.items() if getattr(self.prior, key) not in (None, [], '') and getattr(self.prior, key) != value
                      and not (key == 'county_name' and disambiguating_county)]
         if conflicts:
+            changes = tuple(f"{key}: {getattr(self.prior, key)} → {updates[key]}" for key in conflicts)
+            merged = replace(merged, constraint_changes=(*self.prior.constraint_changes, *changes),
+                             original_question=self.prior.original_question or self.prior.question.raw_text)
             self.proposal = snapshot(merged)
             self.merge_conflict = True
             return replace(self.prior, needs_clarification=True,

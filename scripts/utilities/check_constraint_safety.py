@@ -177,7 +177,7 @@ class ConstraintSafety(unittest.TestCase):
         with patch.dict("ai.executor.APPROVED_FUNCTIONS"):
             from ai.executor import APPROVED_FUNCTIONS
             from unittest.mock import Mock
-            fn = Mock(return_value=pd.DataFrame([{"fips":"55079", "year":2019, "cause_id":494}]))
+            fn = Mock(return_value=pd.DataFrame([{"fips":"55079", "year":2019, "cause_id":494, "yll_rate":12.0}]))
             APPROVED_FUNCTIONS["get_county_cause_record"] = fn
             execute_plan(resolved)
             fn.assert_called_once_with(fips="55079", cause_id=494, year=2019)

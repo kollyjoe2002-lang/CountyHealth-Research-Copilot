@@ -143,6 +143,8 @@ def provenance(outcome):
 
 def turn_status(turn):
     reason = turn.response.reason if turn.response else None
+    if reason is FailureReason.EVIDENCE_CONSTRAINT_MISMATCH:
+        return 'Evidence integrity failure — results withheld'
     if reason is FailureReason.INFRASTRUCTURE_UNAVAILABLE:
         return 'Infrastructure error'
     if reason is FailureReason.CAPABILITY_PLANNED_NOT_ACTIVATED:

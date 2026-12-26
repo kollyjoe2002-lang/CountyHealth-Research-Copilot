@@ -346,6 +346,15 @@ def run_research_pipeline(question: str) -> None:
         st.session_state['research_report_plan'] = outcome.resolved_plan
         if outcome.status != 'answer' or outcome.evidence_bundle is None:
             return
+        if turn.response is not None:
+            st.session_state['research_report_outcome'] = None
+            st.session_state['research_latest_turn'] = None
+            st.session_state['research_report_error'] = 'The research state could not retain this result safely. Please restate the complete question.'
+            return
+        from ai.evidence_integrity import verify_receipt
+        if outcome.resolved_plan is None:
+            raise ValueError('Verified execution plan is missing')
+        verify_receipt(outcome.evidence_bundle, outcome.resolved_plan, required=True)
         st.session_state['research_report_evidence'] = outcome.evidence_bundle
         report = write_research_report(outcome.evidence_bundle)
         if not report_is_safe(report):
@@ -355,10 +364,13 @@ def run_research_pipeline(question: str) -> None:
         st.session_state['research_report_interpretation_input'] = outcome.interpretation_input
         st.session_state['research_report_interpretation'] = outcome.interpretation_result if interpretation_is_safe(outcome.interpretation_result) else None
         st.session_state['research_report_ai_error'] = None if interpretation_is_safe(outcome.interpretation_result) else 'A validated narrative with verified source semantics is not available. Required interpretation services may be unavailable.'
-    except Exception:
+    except Exception as exc:
         # No raw resolver/API/database internals in normal conversation.
+        from ai.constraint_contract import ConstraintViolation
+        clear_results()
         st.session_state['research_latest_turn'] = None
-        st.session_state['research_report_error'] = ('A required service could not complete this turn. '
+        st.session_state['research_report_error'] = ('Evidence integrity could not be verified. All results are withheld.'
+            if isinstance(exc, ConstraintViolation) else 'A required service could not complete this turn. '
             'This infrastructure problem does not establish absence of scientific data.')
 
 
@@ -367,6 +379,12 @@ def display_plan() -> None:
     if outcome is None:
         return
     st.caption('Current researcher request (intent, not a result): ' + outcome.semantic_request.question.raw_text[:280])
+    if outcome.status == 'answer' and outcome.evidence_bundle is not None:
+        st.markdown('### You asked')
+        st.text(outcome.evidence_bundle.receipt.requested)
+        st.markdown('### We analyzed (verified execution)')
+        for line in outcome.evidence_bundle.receipt.lines():
+            st.text(line)
     rows = interpreted_preview(outcome)
     if rows:
         st.markdown('### Interpreted query')
@@ -472,10 +490,10 @@ def display_report() -> None:
     )
 
     st.markdown(
-        "## Research Question"
+        "## You asked"
     )
 
-    st.write(
+    st.text(
         report.question
     )
 
@@ -969,16 +987,46 @@ if message:
     with st.spinner('Validating research intent and evidence…'):
         run_research_pipeline(message)
 
+# Revalidate on every rerun, before any direct answer, table, figure or download.
 turn = st.session_state['research_latest_turn']
+if turn is not None and turn.outcome is not None and turn.outcome.status == 'answer':
+    try:
+        from ai.evidence_integrity import verify_receipt, interpretation_digest
+        from ai.report_writer import verify_report
+        evidence = st.session_state['research_report_evidence']
+        if evidence is not turn.outcome.evidence_bundle:
+            raise ValueError("Stale evidence")
+        if turn.outcome.resolved_plan is None:
+            raise ValueError('Verified execution plan is missing')
+        verify_receipt(evidence, turn.outcome.resolved_plan, required=True)
+        report = st.session_state['research_report_report']
+        if report is not None:
+            if report.evidence is not evidence:
+                raise ValueError("Stale report")
+            verify_report(report, required=True)
+            if not report_is_safe(report):
+                raise ValueError("Unsafe narrative")
+        result = st.session_state['research_report_interpretation']
+        if result is not None:
+            inp = st.session_state['research_report_interpretation_input']
+            if (result is not turn.outcome.interpretation_result or inp is not turn.outcome.interpretation_input
+                    or not interpretation_is_safe(result)
+                    or interpretation_digest(evidence, inp, result) != turn.outcome.interpretation_digest):
+                raise ValueError("Narrative differs from validated interpretation")
+    except Exception:
+        clear_results()
+        st.session_state['research_latest_turn'] = None
+        turn = None
+        st.session_state['research_report_error'] = 'Evidence integrity could not be verified. All results are withheld.'
 if st.session_state['research_last_message']:
     with st.chat_message('user'):
         st.write(st.session_state['research_last_message'])
 if turn is not None:
     with st.chat_message('assistant'):
         status = turn_status(turn)
-        if status == 'Validated answer' and not interpretation_is_safe(turn.outcome.interpretation_result):
+        if status == 'Validated answer' and (st.session_state['research_report_report'] is None or st.session_state['research_report_interpretation'] is None):
             status = 'Deterministic evidence; narrative provenance pending'
-        if status == 'Infrastructure error':
+        if status in {'Infrastructure error', 'Evidence integrity failure — results withheld'}:
             st.error(status)
         elif status in {'Unsupported analysis', 'Data or year unavailable', 'Planned — not activated'}:
             st.warning(status)
@@ -988,8 +1036,8 @@ if turn is not None:
             st.info(status)
         if turn.response:
             st.write(turn.response.text)
-        elif turn.outcome and interpretation_is_safe(turn.outcome.interpretation_result):
-            st.write(turn.outcome.interpretation_result.direct_answer.text)
+        elif st.session_state['research_report_report'] is not None and interpretation_is_safe(st.session_state['research_report_interpretation']):
+            st.write(st.session_state['research_report_interpretation'].direct_answer.text)
         elif turn.outcome and turn.outcome.evidence_bundle:
             st.write('Deterministic evidence is available below. A validated narrative interpretation is not available.')
     display_plan()

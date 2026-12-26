@@ -143,6 +143,7 @@ def get_top_causes(
         """
         WITH eligible AS (
             SELECT
+                r.fips, r.year,
                 r.county_display_order,
                 r.cause_id,
                 r.cause_name,
@@ -166,6 +167,7 @@ def get_top_causes(
 
         ranked AS (
             SELECT
+                fips, year,
                 county_display_order,
 
                 ROW_NUMBER() OVER (
@@ -189,6 +191,7 @@ def get_top_causes(
         )
 
         SELECT
+            fips, year,
             county_display_order,
             county_cause_rank,
             cause_id,
@@ -226,7 +229,7 @@ def get_cause_trend(
     return run_query(
         """
         SELECT
-            year,
+            fips, year,
             cause_id,
             cause_name,
             yll_rate,
@@ -296,7 +299,7 @@ def get_long_term_change(
     return run_query(
         """
         SELECT
-            cause_id,
+            fips, cause_id,
             cause_name,
             yll_rate_2000,
             yll_rate_2019,
@@ -543,7 +546,9 @@ def get_county_disparity_ranking(
         WITH county_values AS (
             SELECT
                 g.fips,
-                g.location_name,
+                g.location_name, b.cause_id, b.year,
+                MAX(CASE WHEN b.{id_column} = ? THEN b.{id_column} END) AS group_a_id,
+                MAX(CASE WHEN b.{id_column} = ? THEN b.{id_column} END) AS group_b_id,
 
                 MAX(
                     CASE
@@ -602,12 +607,12 @@ def get_county_disparity_ranking(
 
             GROUP BY
                 g.fips,
-                g.location_name
+                g.location_name, b.cause_id, b.year
         )
 
         SELECT
             fips,
-            location_name,
+            location_name, cause_id, year, group_a_id, group_b_id,
 
             group_a_value,
             group_a_lower,
@@ -646,6 +651,7 @@ def get_county_disparity_ranking(
     """
 
     parameters: list[Any] = [
+        int(group_a_id), int(group_b_id),
         int(group_a_id),
         int(group_a_id),
         int(group_a_id),
@@ -1592,6 +1598,7 @@ def get_places_ihme_county_context(
             i.ihme_upper,
 
             r.rucc_code,
+            r.source_year AS rucc_source_year,
             r.metro_status,
             r.adjacency_status,
 
@@ -1643,7 +1650,14 @@ def get_places_ihme_rurality_comparison(
         ihme_year=ihme_year,
     )
 
+    from ai.evidence_integrity import require_values, unique
+    identities = {"places_measure_id": places_measure_id.upper(), "places_measurement_year": places_measurement_year,
+                  "ihme_cause_id": ihme_cause_id, "ihme_year": ihme_year}
+    require_values(df, identities)
+    unique(df, ("fips",))
     df = df[df["rucc_code"].notna()].copy()
+    require_values(df, {"rucc_source_year": 2023})
+    identities["rucc_source_year"] = 2023
 
     def classify_rucc(code):
         code = int(code)
@@ -1663,7 +1677,7 @@ def get_places_ihme_rurality_comparison(
 
     summary = (
         df.groupby(
-            "rurality_group",
+            ["rurality_group", *identities],
             observed=True,
         )
         .agg(
@@ -1702,10 +1716,6 @@ def get_places_ihme_rurality_comparison(
         .reset_index(drop=True)
     )
 
-    summary["places_measure_id"] = places_measure_id.upper()
-    summary["places_measurement_year"] = places_measurement_year
-    summary["ihme_cause_id"] = ihme_cause_id
-    summary["ihme_year"] = ihme_year
     summary["dataset"] = "CDC PLACES + IHME + USDA RUCC 2023"
 
     return summary
@@ -2275,6 +2285,9 @@ def get_places_ihme_demographic_disparity_context(
         group_b_id=group_b_id,
     ).copy()
 
+    from ai.evidence_integrity import require_values
+    require_values(disparity, {"cause_id": ihme_cause_id, "year": ihme_year,
+                               "group_a_id": group_a_id, "group_b_id": group_b_id})
     groups = get_disparity_groups(
         dimension
     ).copy()
@@ -2307,6 +2320,7 @@ def get_places_ihme_demographic_disparity_context(
     disparity = disparity.rename(
         columns={
             "location_name": "ihme_location_name",
+            "cause_id": "ihme_cause_id", "year": "ihme_year",
             "group_a_value": "group_a_yll_rate",
             "group_a_lower": "group_a_yll_lower",
             "group_a_upper": "group_a_yll_upper",
@@ -2352,6 +2366,7 @@ def get_places_ihme_demographic_disparity_context(
         ],
     )
 
+    require_values(places, {"places_measure_id": places_measure_id, "places_measurement_year": places_measurement_year})
     result = disparity.merge(
         places,
         on="fips",
@@ -2423,11 +2438,7 @@ def get_places_ihme_demographic_disparity_context(
         axis=1,
     )
 
-    result["ihme_cause_id"] = ihme_cause_id
-    result["ihme_year"] = ihme_year
     result["ihme_dimension"] = dimension
-    result["group_a_id"] = int(group_a_id)
-    result["group_b_id"] = int(group_b_id)
     result["group_a"] = group_a_name
     result["group_b"] = group_b_name
     result["dataset"] = (
@@ -2735,6 +2746,8 @@ def get_places_ihme_county_trend_context(
         measure_id=normalized_measure_id,
     ).copy()
 
+    from ai.evidence_integrity import require_values
+    require_values(places, {"fips": normalized_fips, "measure_id": normalized_measure_id})
     places = places[
         places["carry_forward"].eq(False)
     ].copy()
@@ -2775,6 +2788,7 @@ def get_places_ihme_county_trend_context(
         cause_id=ihme_cause_id,
     ).copy()
 
+    require_values(ihme, {"fips": normalized_fips, "cause_id": ihme_cause_id})
     ihme = ihme.rename(
         columns={
             "year": "analysis_year",
@@ -2790,7 +2804,7 @@ def get_places_ihme_county_trend_context(
 
     ihme = ihme[
         [
-            "analysis_year",
+            "analysis_year", "fips",
             "ihme_cause_id",
             "ihme_cause_name",
             "ihme_yll_rate",
@@ -2803,14 +2817,11 @@ def get_places_ihme_county_trend_context(
 
     result = places.merge(
         ihme,
-        on="analysis_year",
+        on=["analysis_year", "fips"],
         how="outer",
         validate="one_to_one",
     )
 
-    result["fips"] = result["fips"].fillna(
-        normalized_fips
-    )
 
     result["places_available"] = result[
         "places_age_adjusted_prevalence"

@@ -84,6 +84,8 @@ class SemanticAnalysisRequest:
 
     explanation: str = ""
     multidimensional: MultidimensionalRequest | None = None
+    constraint_changes: tuple[str, ...] = ()
+    original_question: str | None = None
 
 
 class RequestPolicyDecision(str, Enum):
@@ -160,6 +162,8 @@ class EvidenceBundle:
     items: list[EvidenceItem]
     warnings: list[str] = field(default_factory=list)
     context: dict[str, Any] = field(default_factory=dict)
+    receipt: Any = None
+    receipt_required: bool = False
 
 
 @dataclass
@@ -313,6 +317,7 @@ class ResearchAssistantOutcome:
     capability_decision: SemanticCapabilityDecision | None = None
     failure_reason: FailureReason | None = None
     conversation_response: ConversationResponse | None = None
+    interpretation_digest: str | None = None
 
 class TelemetryOutcome(str, Enum):
     """

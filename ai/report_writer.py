@@ -11,6 +11,8 @@ from ai.models import (
 def _report_title(
     bundle: EvidenceBundle,
 ) -> str:
+    if bundle.receipt is not None:
+        return bundle.receipt.title
     if bundle.context.get("multidimensional"):
         return "IHME Multidimensional Research Report (fixture only)"
 
@@ -288,6 +290,8 @@ def write_research_report(
 
     No generative model is used at this stage.
     """
+    from ai.evidence_integrity import verify_receipt
+    verify_receipt(bundle)
     findings = interpret_evidence(bundle)
 
     if not findings:
@@ -301,7 +305,7 @@ def write_research_report(
 
     return ResearchReport(
         title=_report_title(bundle),
-        question=bundle.question.raw_text,
+        question=bundle.receipt.requested if bundle.receipt is not None else bundle.question.raw_text,
         executive_summary=executive_summary,
         methods=_methods_text(bundle),
         findings=findings,
@@ -310,12 +314,33 @@ def write_research_report(
     )
 
 
+def verify_report(report, *, required=False, export=False):
+    """Rebuild deterministic report identity before publication or download."""
+    from ai.evidence_integrity import verify_receipt, stop
+    verify_receipt(report.evidence, required=required)
+    if report.evidence.receipt is not None:
+        expected = write_research_report(report.evidence)
+        for field in ("title", "question", "executive_summary", "methods", "findings", "limitations"):
+            if getattr(report, field) != getattr(expected, field):
+                stop("Report content differs from verified evidence.")
+        if export:
+            from app.research_presentation import report_is_safe
+            if not report_is_safe(report):
+                stop("Scientific narrative safeguards prohibit this export.")
+
+
 def report_to_markdown(
     report: ResearchReport,
 ) -> str:
     """
     Render a structured report as Markdown.
     """
+    verify_report(report, export=True)
+    identity = ""
+    question_heading = "Research Question"
+    if report.evidence.receipt is not None:
+        question_heading = "You asked"
+        identity = "\n## We analyzed (verified execution)\n\n" + "\n".join("- " + line for line in report.evidence.receipt.lines()) + "\n"
     finding_lines = "\n".join(
         f"- {finding}"
         for finding in report.findings
@@ -336,10 +361,10 @@ def report_to_markdown(
 
     return f"""# {report.title}
 
-## Research Question
+## {question_heading}
 
 {report.question}
-
+{identity}
 ## Executive Summary
 
 {report.executive_summary}

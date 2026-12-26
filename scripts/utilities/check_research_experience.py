@@ -380,11 +380,14 @@ class ResearchExperienceChecks(unittest.TestCase):
 
     def test_unsafe_legacy_report_export_is_withheld_in_ui(self):
         from types import SimpleNamespace
-        from ai.models import EvidenceBundle, EvidenceItem, ResearchAssistantOutcome, RequestPolicyResult, RequestPolicyDecision
+        from ai.models import ResearchAssistantOutcome, RequestPolicyResult, RequestPolicyDecision, InterpretationResult, GroundedAnswer
         from ai.conversation_state import ResearchTurn
-        req=request('Stroke in Milwaukee County in 2019.',multidimensional=None)
-        evidence=EvidenceBundle(req.question,req.intent,[EvidenceItem('table','High-BMI-attributable YLL evidence',pd.DataFrame({'yll_rate':[1.0]}),'get_county_cause_record',{},'High-BMI-attributable findings')],context={'evidence_domain':'IHME'})
-        outcome=ResearchAssistantOutcome('answer',req,RequestPolicyResult(req,RequestPolicyDecision.EXECUTE,'fixture presentation'),evidence_bundle=evidence)
+        from scripts.utilities.check_evidence_integrity import resolved, execute, CASES
+        req=CASES[0]
+        plan=resolved(req)
+        evidence=execute(plan)
+        outcome=ResearchAssistantOutcome('answer',req,RequestPolicyResult(req,RequestPolicyDecision.EXECUTE,'fixture presentation'),resolved_plan=plan,evidence_bundle=evidence,
+            interpretation_result=InterpretationResult(GroundedAnswer('DIRECT ANSWER MUST BE WITHHELD',[]),[],[],[]))
         turn=ResearchTurn(outcome,None,None)
         report=SimpleNamespace(title='Test report',executive_summary='YLL evidence',methods='High-BMI-attributable YLL rate',findings=[],limitations=[])
         with patch('app.research_conversation.load_capability_catalog',return_value=CapabilityCatalog()), \
@@ -395,8 +398,52 @@ class ResearchExperienceChecks(unittest.TestCase):
             self.assertEqual(len(at.exception),0,[e.value for e in at.exception])
             self.assertIn('Narrative/export presentation is withheld',self.messages(at))
             self.assertNotIn('High-BMI-attributable',self.messages(at))
+            self.assertNotIn('DIRECT ANSWER MUST BE WITHHELD',self.messages(at))
             self.assertEqual(len(at.get('download_button')),0)
             self.assertIsNone(at.session_state['research_report_report'])
+
+    def test_report_without_receipt_is_not_displayed(self):
+        from ai.models import ResearchAssistantOutcome, RequestPolicyResult, RequestPolicyDecision
+        from ai.conversation_state import ResearchTurn
+        from scripts.utilities.check_evidence_integrity import resolved, execute, CASES
+        req = CASES[0]
+        plan = resolved(req)
+        evidence = execute(plan)
+        evidence.receipt = None
+        outcome = ResearchAssistantOutcome("answer",req,RequestPolicyResult(req,RequestPolicyDecision.EXECUTE,"fixture"),
+            resolved_plan=plan,evidence_bundle=evidence)
+        with patch("app.research_conversation.load_capability_catalog",return_value=CapabilityCatalog()), \
+             patch("app.research_conversation.run_research_turn",return_value=ResearchTurn(outcome,None,None)):
+            at = self.page("Research_Report")
+            at.chat_input[0].set_value(req.question.raw_text).run()
+            self.assertEqual(len(at.exception),0)
+            self.assertIn("Evidence integrity could not be verified",self.messages(at))
+            self.assertIsNone(at.session_state["research_report_evidence"])
+            self.assertEqual(len(at.get("download_button")),0)
+
+    def test_mutated_evidence_is_cleared_on_rerun(self):
+        from types import SimpleNamespace
+        from ai.models import ResearchAssistantOutcome, RequestPolicyResult, RequestPolicyDecision
+        from ai.conversation_state import ResearchTurn
+        from scripts.utilities.check_evidence_integrity import resolved, execute, CASES
+        req = CASES[0]
+        plan = resolved(req)
+        evidence = execute(plan)
+        outcome = ResearchAssistantOutcome("answer",req,RequestPolicyResult(req,RequestPolicyDecision.EXECUTE,"fixture"),
+            resolved_plan=plan,evidence_bundle=evidence)
+        report = SimpleNamespace(title="Test report",executive_summary="YLL evidence",methods="High-BMI-attributable rate",findings=[],limitations=[])
+        with patch("app.research_conversation.load_capability_catalog",return_value=CapabilityCatalog()), \
+             patch("app.research_conversation.run_research_turn",return_value=ResearchTurn(outcome,None,None)), \
+             patch("ai.report_writer.write_research_report",return_value=report):
+            at = self.page("Research_Report")
+            at.chat_input[0].set_value(req.question.raw_text).run()
+            self.assertIsNotNone(at.session_state["research_report_evidence"])
+            evidence.items[0].data = evidence.items[0].data.assign(yll_rate=9999)
+            at.run()
+            self.assertEqual(len(at.exception),0)
+            self.assertIn("Evidence integrity could not be verified",self.messages(at))
+            self.assertIsNone(at.session_state["research_report_evidence"])
+            self.assertEqual(len(at.get("download_button")),0)
 
     def test_all_planned_capabilities_still_disabled(self):
         for key in ('sex_age','sex_rurality','age_rurality'):

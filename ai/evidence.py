@@ -1433,6 +1433,8 @@ def interpret_evidence(
     """
     Convert validated analytical evidence into deterministic findings.
     """
+    from ai.evidence_integrity import verify_receipt
+    verify_receipt(bundle)
     if bundle.context.get("multidimensional"):
         from ai.multidimensional_evidence import claims
         return [claim.text for claim in claims(bundle)]
@@ -1509,6 +1511,8 @@ def build_evidence_claims(
     Semantic claim identifiers are assigned according to the meaning
     of each deterministic finding rather than its list position.
     """
+    from ai.evidence_integrity import verify_receipt
+    verify_receipt(bundle)
     if bundle.context.get("multidimensional"):
         from ai.multidimensional_evidence import claims
         return claims(bundle)

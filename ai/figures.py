@@ -531,6 +531,8 @@ def build_evidence_figure(
 
     Returns a Matplotlib Figure.
     """
+    from ai.evidence_integrity import verify_receipt
+    verify_receipt(bundle)
     builder = FIGURE_BUILDERS.get(
         bundle.intent
     )
@@ -541,9 +543,17 @@ def build_evidence_figure(
             f"intent '{bundle.intent.value}'."
         )
 
-    return builder(
-        bundle
-    )
+    figure = builder(bundle)
+    if bundle.receipt is not None:
+        from matplotlib.text import Text
+        from ai.multidimensional_evidence import validate_language
+        try:
+            for label in figure.findobj(match=Text):
+                validate_language(label.get_text())
+        except ValueError as exc:
+            plt.close(figure)
+            raise FigureGenerationError("Figure withheld pending verified source semantics.") from exc
+    return figure
 
 
 def export_evidence_figure_png(

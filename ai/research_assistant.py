@@ -54,6 +54,8 @@ def interpret_evidence_bundle(
     Only an interpretation that passes every validation stage is
     returned.
     """
+    from ai.evidence_integrity import verify_receipt
+    verify_receipt(bundle)
     try:
         interpretation_input = (
             build_interpretation_input(
@@ -199,6 +201,14 @@ def run_research_assistant(
             )
         )
 
+        if conversation_mode and getattr(active_semantic_parser, "merge_conflict", False):
+            from ai.models import RequestPolicyResult
+            return finalize(ResearchAssistantOutcome(status="clarify", semantic_request=semantic_request,
+                policy_result=RequestPolicyResult(semantic_request, RequestPolicyDecision.CLARIFY,
+                    "Explicit follow-up confirmation or clarification required",
+                    clarification_question=semantic_request.clarification_question),
+                clarification_question=semantic_request.clarification_question))
+
         policy_result = apply_request_policy(
             semantic_request
         )
@@ -322,6 +332,10 @@ def run_research_assistant(
         evidence = (execute_plan(resolved_plan, fixture_context=fixture_context)
                     if resolved_plan.resolved_context.get("multidimensional") else execute_plan(resolved_plan))
 
+        if not resolved_plan.resolved_context.get("multidimensional"):
+            from ai.evidence_integrity import verify_receipt
+            verify_receipt(evidence, resolved_plan, required=True)
+
         interpretation_input = None
         interpretation_result = None
         ai_error = None
@@ -339,6 +353,11 @@ def run_research_assistant(
         except ResearchAssistantError as exc:
             ai_error = str(exc)
 
+        narrative_digest = None
+        if evidence.receipt is not None and interpretation_result is not None:
+            from ai.evidence_integrity import interpretation_digest
+            narrative_digest = interpretation_digest(evidence, interpretation_input, interpretation_result)
+
         return finalize(
             ResearchAssistantOutcome(
                 status="answer",
@@ -349,6 +368,7 @@ def run_research_assistant(
                 evidence_bundle=evidence,
                 interpretation_input=interpretation_input,
                 interpretation_result=interpretation_result,
+                interpretation_digest=narrative_digest,
                 ai_error=ai_error,
                 capability_decision=resolved_plan.resolved_context.get("capability_decision"),
             )
@@ -360,7 +380,7 @@ def run_research_assistant(
     except ConstraintViolation as exc:
         from ai.models import RequestPolicyResult
         return finalize(ResearchAssistantOutcome(
-            status="reject", semantic_request=semantic_request,
+            status="unavailable" if exc.reason.value == "DATA_UNAVAILABLE" else "reject", semantic_request=semantic_request,
             policy_result=RequestPolicyResult(semantic_request, RequestPolicyDecision.REJECT,
                                               str(exc), failure_reason=exc.reason),
             rejection_reason=str(exc), failure_reason=exc.reason))

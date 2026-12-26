@@ -305,6 +305,9 @@ def execute_plan(
             )
 
         except Exception as exc:
+            from ai.constraint_contract import ConstraintViolation
+            if isinstance(exc, ConstraintViolation):
+                raise
             raise ExecutionError(
                 f"Step {step.step_number} "
                 f"('{step.operation}') failed: {exc}"
@@ -370,7 +373,7 @@ def execute_plan(
             "The plan produced no analytical evidence."
         )
 
-    return EvidenceBundle(
+    bundle = EvidenceBundle(
         question=plan.question,
         intent=plan.intent,
         items=evidence_items,
@@ -379,3 +382,8 @@ def execute_plan(
             plan.resolved_context
         ),
     )
+    if plan.constraint_contract is not None:
+        from ai.evidence_integrity import issue_receipt
+        bundle.receipt_required = True
+        bundle.receipt = issue_receipt(plan, bundle)
+    return bundle

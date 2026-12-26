@@ -7,6 +7,7 @@ NOT_READY='NOT RELEASE READY'
 
 
 REQUIRED_RELEASE_GATES=frozenset({
+    'check_constraint_safety','check_evidence_integrity',
     'check_capability_registry','check_evidence_semantics','check_query_contracts',
     'check_multidimensional_analytics','check_multidimensional_semantic','check_conversational_core',
     'check_research_experience','check_activation_contracts','check_release_contracts',
@@ -25,7 +26,7 @@ def classify_release(gates, activation, *, expected_gates=None):
     expected=REQUIRED_RELEASE_GATES | frozenset(expected_gates or ())
     if len(names)!=len(set(names)) or not expected.issubset(names):
         return NOT_READY
-    required=[r for r in gates if r.get('release_required',True)]
+    required=[r for r in gates if r.get('release_required',True) or r.get('gate') in REQUIRED_RELEASE_GATES]
     if not required or any(r['status']!='PASS' for r in required):
         return NOT_READY
     if not activation or not all(c.get('data_gate_ready') for c in activation.get('capabilities',{}).values()) or len(activation.get('capabilities',{}))!=3:

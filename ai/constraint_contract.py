@@ -101,6 +101,9 @@ class ConstraintContract:
     route: tuple[str, ...]
     constraints: tuple[Constraint, ...]
     resolved_ids: tuple[tuple[str, object], ...] = ()
+    changes: tuple[str, ...] = ()
+    original_question: str | None = None
+    resolved_labels: tuple[tuple[str, object], ...] = ()
 
     def value(self, name):
         return next((c.canonical for c in self.constraints if c.name == name), None)
@@ -285,7 +288,8 @@ def contract_for(classified, *, original=None):
     if intent == "county_profile":
         result.append(Constraint("profile_historical_context", None, (2000, 2019),
                                  "fixed", ("get_long_term_change",)))
-    return ConstraintContract(intent, source, route, tuple(result))
+    return ConstraintContract(intent, source, route, tuple(result), changes=tuple(getattr(original, "constraint_changes", ())),
+                              original_question=getattr(original, "original_question", None))
 
 
 def bind_catalog_resolution(plan, contract):
@@ -294,7 +298,10 @@ def bind_catalog_resolution(plan, contract):
     resolved_ids = tuple(sorted((name, plan.resolved_context.get(_ID_CONTEXT[name])) for name in names))
     if any(value is None for _, value in resolved_ids):
         _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "A required catalog binding is unresolved.")
-    bound = replace(contract, resolved_ids=resolved_ids)
+    label_keys = {"county": "location_name", "cause": "cause_name", "measure": "places_measure_name",
+                  "group_a": "group_a_name", "group_b": "group_b_name"}
+    labels = tuple(sorted((label_keys[name], plan.resolved_context.get(label_keys[name])) for name in names))
+    bound = replace(contract, resolved_ids=resolved_ids, resolved_labels=labels)
     assert_plan_bindings(plan, bound, resolved=True)
     return bound
 
@@ -303,6 +310,8 @@ def assert_plan_bindings(plan, contract, *, resolved=False):
     """Require the ordered certified route and actual parameter bindings."""
     if plan.intent.value != contract.intent or (plan.resolved_context.get("evidence_domain") or "IHME") != contract.source:
         _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "Plan intent or evidence source differs from the contract.")
+    if resolved and any(plan.resolved_context.get(key) != value for key, value in contract.resolved_labels):
+        _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "Catalog labels changed after resolution.")
     executable = []
     for step in plan.steps:
         if step.operation in _CATALOG:

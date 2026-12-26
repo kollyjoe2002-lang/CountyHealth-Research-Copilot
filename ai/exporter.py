@@ -694,6 +694,8 @@ def build_docx_document(
     """
     Build a DOCX document from a structured research report.
     """
+    from ai.report_writer import verify_report
+    verify_report(report, export=True)
     document = Document()
 
     _set_document_defaults(
@@ -706,13 +708,17 @@ def build_docx_document(
     )
 
     document.add_heading(
-        "Research Question",
+        "You asked" if report.evidence.receipt is not None else "Research Question",
         level=1,
     )
 
     document.add_paragraph(
         report.question
     )
+
+    if report.evidence.receipt is not None:
+        document.add_heading("We analyzed (verified execution)", level=1)
+        _add_bullets(document, list(report.evidence.receipt.lines()))
 
     document.add_heading(
         "Executive Summary",
@@ -786,8 +792,16 @@ def build_docx_document(
         report.evidence.items,
         start=1,
     ):
+        item_title = item.title
+        item_note = item.interpretation_note
+        if report.evidence.receipt is not None:
+            from app.research_presentation import narrative_is_safe
+            if not narrative_is_safe(item_title):
+                item_title = "Canonical evidence table"
+            if not narrative_is_safe(item_note):
+                item_note = ""
         document.add_heading(
-            f"Evidence {index}: {item.title}",
+            f"Evidence {index}: {item_title}",
             level=2,
         )
 
@@ -812,9 +826,9 @@ def build_docx_document(
             )
         )
 
-        if item.interpretation_note:
+        if item_note:
             document.add_paragraph(
-                item.interpretation_note
+                item_note
             )
 
         if (
@@ -837,9 +851,11 @@ def build_docx_document(
             caption_text = (
                 table_caption(
                     item.source_function,
-                    item.title,
+                    item_title,
                 )
             )
+            if report.evidence.receipt is not None and not narrative_is_safe(caption_text):
+                caption_text = "Canonical evidence table"
 
             use_landscape = (
                 _table_requires_landscape(
