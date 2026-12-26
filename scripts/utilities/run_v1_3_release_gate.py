@@ -16,13 +16,10 @@ if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from ai.activation_validation import assess_warehouse, ActivationProfile, CoverageAcceptance
 from ai.release_readiness import classify_release
 
-OFFLINE=set('''check_scientific_runtime_integrity check_constraint_safety check_evidence_integrity check_capability_registry check_evidence_semantics check_query_contracts
-check_multidimensional_analytics check_multidimensional_semantic check_conversational_core
-check_research_experience check_activation_contracts check_release_contracts
-check_request_policy check_v1_2_lay_language check_ai_classifier check_ai_planner
-check_feedback_store check_feedback_summary check_telemetry_summary check_telemetry_scope_filter
-check_telemetry_provenance check_research_report_beta_provenance check_exporter_figure_fallback
-check_report_provenance check_places_schema'''.split())
+from scripts.utilities.qualification_contract import (
+    OFFLINE, EXPECTED_CHECKS, inventory_errors, candidate_identity,
+    runtime_identity, source_fingerprint, validate_outputs, offline_environment,
+)
 API_ONLY={'check_ai_entailment_judge','check_semantic_parser','check_v1_3_live_semantics'}
 API_AND_DATA=set('''check_semantic_full_chain check_semantic_stress_matrix check_ai_full_chain_all_intents
 check_ai_full_interpretation_chain check_ai_openai_interpretation check_ai_research_assistant
@@ -44,6 +41,7 @@ def row(gate,status,reason,**extra):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--candidate-sha',help='Exact approved full commit SHA; omission blocks qualification')
     parser.add_argument('--warehouse',type=Path,help='Explicit actual-development source, never auto-discovered')
     parser.add_argument('--auxiliary-databases-json',type=Path,help='Explicit archive DB name to approved local path mapping')
     parser.add_argument('--geojson',type=Path,help='Explicit approved county GeoJSON input')
@@ -52,7 +50,6 @@ def main():
     parser.add_argument('--json-output',type=Path,required=True)
     parser.add_argument('--markdown-output',type=Path,required=True)
     args=parser.parse_args()
-    args.logs.mkdir(parents=True,exist_ok=True)
     source=args.warehouse.resolve() if args.warehouse else None
     if source and not source.is_file(): parser.error('Explicit source file does not exist')
     if len({args.json_output.resolve(),args.markdown_output.resolve()})!=2:
@@ -61,7 +58,6 @@ def main():
         parser.error('Audit logs must not contain the supplied warehouse')
     if source and any(p.resolve()==source for p in (args.json_output,args.markdown_output)):
         parser.error('Reports may not overwrite the supplied warehouse')
-    before=(source.stat().st_size,source.stat().st_mtime_ns) if source else None
     auxiliaries=json.loads(args.auxiliary_databases_json.read_text()) if args.auxiliary_databases_json else {}
     allowed_aux={f'places_{y}_test.duckdb' for y in range(2020,2026)}
     if not set(auxiliaries).issubset(allowed_aux): parser.error('Unknown auxiliary source identity')
@@ -70,6 +66,15 @@ def main():
     protected=([source] if source else [])+[Path(p).resolve() for p in auxiliaries.values()]+[p.resolve() for p in (args.geojson,args.acceptance_json,args.auxiliary_databases_json) if p]
     if any(p.is_relative_to(args.logs.resolve()) or p in {args.json_output.resolve(),args.markdown_output.resolve()} for p in protected):
         parser.error('Audit outputs/logs must be separate from every supplied source or configuration input')
+    try:
+        validate_outputs(ROOT,args.logs,(args.json_output,args.markdown_output),protected)
+        before={str(i):source_fingerprint(p) for i,p in enumerate(protected)}
+    except (OSError,ValueError) as exc:
+        parser.error(str(exc))
+    args.logs.mkdir(parents=True,exist_ok=True,mode=0o700)
+    args.logs.chmod(0o700)
+    identity=candidate_identity(ROOT,args.candidate_sha)
+    runtime=runtime_identity(ROOT)
     credential=bool(os.getenv('OPENAI_API_KEY'))
     def invoke(path):
         name=path.stem
@@ -84,7 +89,7 @@ def main():
             if name=='check_geojson_match' and args.geojson is None:
                 reasons.append('county GeoJSON not explicitly supplied')
         if reasons: return row(name,'BLOCKED','; '.join(reasons),invocation='fresh prerequisite evaluation; analytical body not run')
-        env=dict(os.environ,PYTHONPATH=str(ROOT))
+        env=offline_environment(ROOT) if name in OFFLINE else dict(os.environ,PYTHONPATH=str(ROOT))
         if name in {'check_feedback_summary','check_telemetry_scope_filter'}:
             env['EPICOUNTY_BETA_LAUNCH_UTC']='2026-09-04T00:00:00+00:00'
         command=[sys.executable,str(path)]
@@ -97,6 +102,8 @@ def main():
             for key in ('OPENAI_API_KEY','OPENAI_ADMIN_KEY','EPICOUNTY_INTERNAL_TEST_TOKEN'):
                 value=os.getenv(key)
                 if value: output=output.replace(value,'[REDACTED]')
+            import re
+            output=re.sub(r'sk-[A-Za-z0-9_*\-]+','[REDACTED]',output)
             (args.logs/(name+'.log')).write_text(output)
             state='PASS' if result.returncode==0 else 'BLOCKED' if output.strip().splitlines() and output.strip().splitlines()[-1].startswith('BLOCKED:') else 'FAIL'
             return row(name,state,'Fresh executable suite passed' if state=='PASS' else
@@ -121,14 +128,28 @@ def main():
         'Actual query/catalog repeats measured; read-count/peak-memory limitations explicit in audit artifact' if performance_measured else
         'No valid real-data operation/catalog timing available; fixture timings are not substituted'))
 
-    if source and before!=(source.stat().st_size,source.stat().st_mtime_ns):
-        matrix.append(row('warehouse_read_only_integrity','FAIL','Supplied development source changed during audit'))
+    try:
+        after={str(i):source_fingerprint(p) for i,p in enumerate(protected)}
+        unchanged=before==after
+    except (OSError,ValueError):
+        after={}
+        unchanged=False
+    matrix.append(row('audit_input_integrity','PASS' if unchanged else 'FAIL',
+                      'Explicit input fingerprints unchanged' if unchanged else 'Input changed or became unreadable'))
+    end_identity=candidate_identity(ROOT,args.candidate_sha)
+    identity_ok=identity['status']=='PASS' and end_identity==identity
+    matrix.append(row('candidate_identity','PASS' if identity_ok else
+                      'BLOCKED' if identity['status']=='BLOCKED' else 'FAIL',identity['reason']))
+    matrix.append(row('pinned_runtime',runtime['status'],runtime['reason']))
+    missing=inventory_errors(p.stem for p in paths)
+    matrix.append(row('check_inventory','FAIL' if missing else 'PASS',
+                      'Missing checks: '+', '.join(missing) if missing else 'Expected suite inventory present'))
     # Compile and whitespace checks are fresh, independent of analytical inputs.
     for gate,command in (('compileall',[sys.executable,'-m','compileall','-q','ai','app','scripts']),
                          ('git_diff_check',['git','diff','--check'])):
         result=subprocess.run(command,cwd=ROOT,capture_output=True)
         matrix.append(row(gate,'PASS' if result.returncode==0 else 'FAIL','Fresh local check'))
-    status=classify_release(matrix,activation,expected_gates={p.stem for p in paths})
+    status=classify_release(matrix,activation,expected_gates=EXPECTED_CHECKS|{p.stem for p in paths})
     fingerprint=hashlib.sha256()
     files=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard'],cwd=ROOT,text=True).splitlines()
     for name in sorted(set(files)):
@@ -136,9 +157,15 @@ def main():
         if path.is_file() and (path.suffix in {'.py','.sql','.toml'} or name=='requirements.txt'):
             fingerprint.update(name.encode()+b'\0'+path.read_bytes()+b'\0')
     report={'tested_code_sha256':fingerprint.hexdigest(),'classification':status,'candidate_base':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+         'qualification_schema':2,'candidate_identity':identity,'candidate_identity_after':end_identity,
+        'runtime':runtime,'input_fingerprints_before':before,'input_fingerprints_after':after,
+        'input_roles':(['warehouse'] if source else [])+list(auxiliaries)+[n for n,p in
+            (('geojson',args.geojson),('acceptance',args.acceptance_json),('auxiliary_manifest',args.auxiliary_databases_json)) if p],
         'credential_available':credential,'explicit_warehouse_supplied':source is not None,
         'activation':activation['capabilities'],'gates':matrix}
-    args.json_output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')
+    report['counts']={s:sum(r['status']==s for r in matrix) for s in ('PASS','FAIL','BLOCKED')}
+    with args.json_output.open('x') as stream:
+        stream.write(json.dumps(report,indent=2,allow_nan=False)+'\n')
     lines=['# V1.3 fresh validation matrix','',f'Assessment: **{status}**.',
            '', 'PASS is a fresh execution. BLOCKED is an unmet prerequisite, not a fixture-equivalent pass.',
            'Detailed logs are private local audit artifacts; no credential values are included.',
@@ -147,7 +174,8 @@ def main():
     counts={s:sum(r['status']==s for r in matrix) for s in ('PASS','FAIL','BLOCKED')}
     lines+=['', 'Totals: '+', '.join(f'{s}={v}' for s,v in counts.items())+'.',
             '', 'The activation row is optional for releasing with the new capabilities disabled; required legacy/model/data/performance blockers still prohibit release.']
-    args.markdown_output.write_text('\n'.join(lines)+'\n')
+    with args.markdown_output.open('x') as stream:
+        stream.write('\n'.join(lines)+'\n')
     print(json.dumps({'classification':status,'counts':counts}))
     return 1 if counts['FAIL'] else 2 if counts['BLOCKED'] else 0
 

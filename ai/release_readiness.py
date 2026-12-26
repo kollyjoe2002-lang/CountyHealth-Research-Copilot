@@ -7,7 +7,8 @@ NOT_READY='NOT RELEASE READY'
 
 
 REQUIRED_RELEASE_GATES=frozenset({
-    'check_constraint_safety','check_evidence_integrity','check_scientific_runtime_integrity',
+    'candidate_identity','pinned_runtime','audit_input_integrity','check_inventory',
+    'check_packet4_release_qualification','check_constraint_safety','check_evidence_integrity','check_scientific_runtime_integrity',
     'check_capability_registry','check_evidence_semantics','check_query_contracts',
     'check_multidimensional_analytics','check_multidimensional_semantic','check_conversational_core',
     'check_research_experience','check_activation_contracts','check_release_contracts',
