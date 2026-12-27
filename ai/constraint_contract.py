@@ -138,19 +138,62 @@ def bare_profile_place_mention(raw):
     return mention
 
 
+# A direction describes emphasis in the certified evidence, never a new filter.
+# One vocabulary drives the provider schema, policy, and plan binding. Retain
+# legacy directional synonyms and admit only exact neutral operation aliases.
+_DIRECTION_GROUPS = {
+    "county_ranking": {
+        "rank": ("ranking", "rank counties", "ranked"),
+        "highest": ("high", "top", "worst"),
+        "lowest": ("low", "bottom", "best"),
+        "ascending": (),
+        "descending": (),
+    },
+    "trend_comparison": {
+        "change": ("changed", "trend", "over time", "change over time",
+                   "changed over time", "trend over time", "temporal change"),
+        "increase": ("increasing", "up"),
+        "decrease": ("decreasing", "down"),
+        "improve": ("improvement",),
+        "worsen": ("worsening",),
+    },
+    "demographic_disparity": {
+        "higher": ("more affected", "higher burden", "greater", "greater than", "higher than"),
+        "lower": ("less affected", "lower burden", "less than", "lower than"),
+        "difference": (),
+        "compare": ("comparison",),
+    },
+    "rurality_comparison": {
+        "compare": ("comparison",),
+    },
+}
+
+# An explicit unsupported selection is distinct from absence. The provider
+# must not encode unsupported requests as null merely to satisfy its schema.
+UNSUPPORTED_DIRECTION = "unsupported"
+DIRECTION_SCHEMA_VALUES = (
+    None, UNSUPPORTED_DIRECTION,
+    *sorted({label for groups in _DIRECTION_GROUPS.values() for label in groups}),
+)
+
+
+def direction_schema_instructions():
+    return "\n".join(
+        f"- {intent}: " + ", ".join(groups)
+        for intent, groups in _DIRECTION_GROUPS.items()
+    )
+
+
 def normalize_direction(intent, direction):
-    """Only canonicalize explicit synonymous descriptive comparison labels."""
+    """Canonicalize only exact, intent-specific synonyms; preserve unknowns."""
     if direction is None:
         return None
-    if getattr(intent, "value", intent) != "demographic_disparity":
-        return direction
-    aliases = {
-        "more affected": "higher", "less affected": "lower",
-        "higher burden": "higher", "lower burden": "lower",
-        "greater": "higher", "greater than": "higher",
-        "less than": "lower", "higher than": "higher", "lower than": "lower",
-    }
-    return aliases.get(_norm(direction), direction)
+    groups = _DIRECTION_GROUPS.get(getattr(intent, "value", intent), {})
+    for canonical, aliases in groups.items():
+        if _norm(direction) in (canonical, *aliases):
+            return canonical
+    # Never turn an unknown or unsupported direction into an absent one.
+    return direction
 
 
 def check_constraints(intent, source, raw, county, cause, dimension, groups,
@@ -236,14 +279,9 @@ def check_constraints(intent, source, raw, county, cause, dimension, groups,
         _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "The requested standardization basis is not supported by the route.")
     # Ranking evidence includes both endpoints; trend/disparity evidence
     # describes both directions. Specific selection/count is not implemented.
-    if direction:
-        allowed = {
-            "county_ranking": {"highest", "lowest", "high", "low", "top", "bottom", "worst", "best", "ascending", "descending"},
-            "trend_comparison": {"increase", "decrease", "increasing", "decreasing", "change", "improve", "worsen", "improvement", "worsening", "up", "down"},
-            "demographic_disparity": {"higher", "lower", "difference", "compare", "comparison"},
-            "rurality_comparison": {"compare", "comparison"},
-        }.get(intent, set())
-        if _norm(normalize_direction(intent, direction)) not in allowed:
+    if direction is not None:
+        canonical_direction = normalize_direction(intent, direction)
+        if not isinstance(canonical_direction, str) or canonical_direction not in _DIRECTION_GROUPS.get(intent, {}):
             _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "The requested direction or selection is not represented by the analysis.")
     if intent in {"county_ranking", "demographic_disparity"} and re.search(r"\b(?:top|bottom|first|last)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b", raw, re.I):
         _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "A requested ranking subset is not supported.")
@@ -287,7 +325,7 @@ def contract_for(classified, *, original=None):
               "dimension": dimension, "group_a": groups[0] if groups else None,
               "group_b": groups[1] if len(groups) > 1 else None,
               "geography": scope or ("county" if "county" in _PARAMS[route[0]].values() else "United States"),
-              "direction": direction, "profile_limit": 10}
+              "direction": normalize_direction(intent, direction), "profile_limit": 10}
     if intent == "trend_comparison":
         values.update(first_year=years[0] if years else 2000,
                       last_year=years[-1] if len(years) > 1 else 2019)

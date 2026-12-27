@@ -108,6 +108,43 @@ class ConstraintSafety(unittest.TestCase):
             self.assertIs(apply_request_policy(replace(req, direction=direction)).failure_reason,
                           R.UNCONSUMED_REQUEST_CONSTRAINT)
 
+    def test_unified_direction_contract(self):
+        cases = [
+            (request("Rank counties by breast cancer YLL rate in 2019.", I.COUNTY_RANKING,
+                     county_name=None, cause_name="breast cancer"),
+             {"rank":"rank", "ranking":"rank", "rank counties":"rank", "highest":"highest",
+              "top":"highest", "ascending":"ascending"}, "increase"),
+            (request("How has ischemic heart disease changed over time in Albany County, Wyoming?",
+                     I.TREND_COMPARISON, county_name="Albany County, Wyoming",
+                     cause_name="ischemic heart disease", year=None),
+             {"change":"change", "changed over time":"change", "trend":"change",
+              "change_over_time":"change", "increasing":"increase"}, "rank"),
+            (request("Compare men and women for stroke", I.DEMOGRAPHIC_DISPARITY, county_name=None,
+                     demographic_dimension="Sex", demographic_groups=["Men","Women"]),
+             {"comparison":"compare", "difference":"difference", "more_affected":"higher"}, "rank"),
+            (request("Compare CDC PLACES and IHME stroke across rural and metropolitan counties",
+                     I.RURALITY_COMPARISON, county_name=None, evidence_domain="PLACES_IHME"),
+             {"compare":"compare", "comparison":"compare"}, "rank"),
+        ]
+        for req, variants, wrong_intent in cases:
+            for value, canonical in variants.items():
+                with self.subTest(intent=req.intent, direction=value):
+                    _, plan = plan_for(replace(req, direction=value))
+                    self.assertEqual(plan.constraint_contract.value("direction"), canonical)
+                    assert_plan_bindings(plan, plan.constraint_contract)
+            self.assertIs(apply_request_policy(replace(req,direction=None)).decision, D.EXECUTE)
+            for invalid in ("unsupported", "top 5", "statistical significance",
+                            "unknown", "", wrong_intent):
+                with self.subTest(intent=req.intent, invalid=invalid):
+                    result = apply_request_policy(replace(req,direction=invalid))
+                    self.assertIs(result.decision, D.REJECT)
+                    self.assertIs(result.failure_reason,R.UNCONSUMED_REQUEST_CONSTRAINT)
+        ranking = cases[0][0]
+        for label in ("rank", None, "unsupported"):
+            restricted = replace(ranking, question=ResearchQuestion("Rank the top 5 counties by breast cancer YLL rate in 2019."),
+                                 direction=label)
+            self.assertIs(apply_request_policy(restricted).failure_reason,R.UNCONSUMED_REQUEST_CONSTRAINT)
+
     def test_bare_place_cannot_execute_on_model_guess(self):
         req = request("What about Milwaukee?", I.COUNTY_PROFILE, cause_name=None,
                       county_name="Milwaukee County", needs_clarification=False)

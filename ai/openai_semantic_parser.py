@@ -4,7 +4,10 @@ from ai.runtime_integrity import make_openai_client, record_event
 
 import json
 
-from ai.constraint_contract import bare_profile_place_mention, normalize_direction
+from ai.constraint_contract import (
+    DIRECTION_SCHEMA_VALUES, bare_profile_place_mention,
+    direction_schema_instructions, normalize_direction,
+)
 
 from ai.multidimensional_request import MULTIDIMENSIONAL_SCHEMA, decode_multidimensional, normalize_multidimensional
 
@@ -103,6 +106,7 @@ class OpenAISemanticParser:
                 },
                 "direction": {
                     "type": ["string", "null"],
+                    "enum": list(DIRECTION_SCHEMA_VALUES),
                 },
                 "geographic_scope": {
                     "type": ["string", "null"],
@@ -282,11 +286,17 @@ retain the literal place mention in county_name even if a city/county or state
 clarification is needed. Do not invent a state or a county suffix. Ask for
 clarification if ambiguous; never discard the location just because it is unresolved.
 
-For descriptive demographic comparisons, use direction = "higher" or "lower"
-for questions such as "are ... more affected than ..." or "less affected than ...";
-use "compare" or "difference" for an unordered comparison. These refer only to
-the requested descriptive comparison, not causation, significance or individual
-risk. Do not invent filters, directional selections, or ranking subsets.
+Direction is an intent-specific descriptive emphasis, not a filter.
+For an ordinary ranking with no specified direction use null or "rank".
+For a neutral trend question (how something changed over time) use null or
+"change"; do not infer increase or decrease. For demographic comparisons, use
+"higher" or "lower" for explicit more/less comparisons, or "compare" or
+"difference" for an unordered comparison. For rurality comparisons use
+"compare" or null. Use null when no direction is requested.
+If a requested selection, subset, or direction is unsupported, use "unsupported"
+rather than null or a different supported direction. Never invent or discard
+filters, ranking subsets, or selections to satisfy the enum. This field does not
+authorize causal, statistical significance, or individual-risk claims.
 
 If the question is understandable but important information
 is genuinely missing, set needs_clarification to true and
@@ -363,6 +373,9 @@ and demographic_groups empty; do not provide competing population encodings.
 Use multidimensional=null for legacy one-dimension comparisons or unstratified
 PLACES-IHME rurality questions. An understood new shape is NOT executable.
 """
+
+        instructions += "\nAllowed direction values by intent:\n" + direction_schema_instructions()
+        instructions += "\nFor other intents use null if no direction is requested or unsupported if it cannot be represented.\n"
 
         try:
             response = self.client.responses.create(

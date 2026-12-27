@@ -242,6 +242,44 @@ class ScientificChecks(unittest.TestCase):
         self.assertEqual(req.direction, "higher")
         self.assertEqual(apply_request_policy(req).decision.value, "execute")
 
+    def test_parser_direction_schema_and_rejection(self):
+        from ai.constraint_contract import DIRECTION_SCHEMA_VALUES
+        from ai.openai_semantic_parser import OpenAISemanticParser
+        from ai.request_policy import apply_request_policy
+        from ai.conversation_contracts import FailureReason
+        parser = OpenAISemanticParser.__new__(OpenAISemanticParser)
+        parser.model = "offline-fixture"
+        parser.client = Mock()
+        data = dict(intent="county_ranking", confidence=0.95, county_name=None,
+                    cause_name="breast cancer", year=2019, start_year=None, end_year=None,
+                    demographic_dimension=None, demographic_groups=[], direction=None,
+                    geographic_scope=None, evidence_domain="IHME", needs_clarification=False,
+                    clarification_question=None, explanation="", multidimensional=None)
+        def parse(text, **changes):
+            parser.client.responses.create.return_value = SimpleNamespace(
+                output_text=json.dumps(dict(data, **changes)), model="offline-fixture")
+            return parser.parse(ResearchQuestion(text))
+        for label, expected in ((None, None), ("rank","rank"), ("ranking","rank")):
+            req = parse("Rank counties by breast cancer YLL rate in 2019.", direction=label)
+            self.assertEqual(req.direction, expected)
+            self.assertEqual(apply_request_policy(req).decision.value, "execute")
+        kwargs = parser.client.responses.create.call_args.kwargs
+        schema = kwargs["text"]["format"]["schema"]["properties"]["direction"]
+        self.assertEqual(schema["enum"], list(DIRECTION_SCHEMA_VALUES))
+        self.assertTrue({None, "rank", "change", "higher", "lower", "compare", "unsupported"} <= set(schema["enum"]))
+        self.assertNotIn("top 5", schema["enum"])
+        self.assertIn("unsupported", kwargs["instructions"])
+        for label, expected in ((None,None), ("change","change"), ("change over time","change")):
+            req = parse("How has ischemic heart disease changed over time in Albany County, Wyoming?",
+                        intent="trend_comparison", county_name="Albany County, Wyoming",
+                        cause_name="ischemic heart disease", year=None, direction=label)
+            self.assertEqual(req.direction, expected)
+            self.assertEqual(apply_request_policy(req).decision.value, "execute")
+        for label in ("unsupported","top 5","increase"):
+            req = parse("Rank the top 5 counties by breast cancer YLL rate in 2019.", direction=label)
+            self.assertIs(apply_request_policy(req).failure_reason, FailureReason.UNCONSUMED_REQUEST_CONSTRAINT)
+            self.assertEqual(req.direction, label)
+
     def test_disparity_provider_stays_subject_to_independent_entailment(self):
         from ai.models import InterpretationInput, EvidenceClaim, EntailmentJudgment, EntailmentLabel
         from ai.openai_interpretation_provider import OpenAIInterpretationProvider
