@@ -1,5 +1,7 @@
 """Live-model V1.3 forms. No prepared responses or fixture execution permitted."""
 import os
+import json
+from dataclasses import asdict
 import argparse
 from pathlib import Path
 import sys
@@ -30,6 +32,27 @@ def main():
         no_data.cleanup()
 
 
+def semantic_snapshot(request, result):
+    """Only typed fields from this live parse; no reparse or provider payload."""
+    return json.dumps({
+        "intent": request.intent.value,
+        "evidence_domain": request.evidence_domain,
+        "county_name": request.county_name,
+        "geographic_scope": request.geographic_scope,
+        "cause_name": request.cause_name,
+        "year": request.year,
+        "start_year": request.start_year,
+        "end_year": request.end_year,
+        "demographic_dimension": request.demographic_dimension,
+        "demographic_groups": request.demographic_groups,
+        "needs_clarification": request.needs_clarification,
+        "multidimensional": asdict(request.multidimensional) if request.multidimensional else None,
+        "decision": result.decision.value,
+        "normalized_capability": (result.normalized_multidimensional.capability_key
+                                  if result.normalized_multidimensional else None),
+    }, ensure_ascii=True)
+
+
 def run_checks(args):
     parser=OpenAISemanticParser()
     positives=(
@@ -38,13 +61,19 @@ def run_checks(args):
         ('Compare stroke burden among women across rural and metropolitan counties in 2019.','sex_rurality'),
     )
     for text,key in positives:
-        result=apply_request_policy(parser.parse(ResearchQuestion(text)))
+        request=parser.parse(ResearchQuestion(text))
+        result=apply_request_policy(request)
+        print("Positive:", text, flush=True)
+        print("Same-call semantic request:", semantic_snapshot(request, result), flush=True)
         assert result.normalized_multidimensional is not None, result.reason
         assert result.normalized_multidimensional.capability_key==key
         assert result.decision.value=='planned'
     for text in ('Compare Black women and White men for stroke in 2019.',
                  'Show IHME stroke in 2024.', 'Forecast stroke to 2035.'):
-        result=apply_request_policy(parser.parse(ResearchQuestion(text)))
+        request=parser.parse(ResearchQuestion(text))
+        result=apply_request_policy(request)
+        print("Negative:", text, flush=True)
+        print("Same-call semantic request:", semantic_snapshot(request, result), flush=True)
         assert result.decision.value=='reject', result.reason
     first=run_research_turn('Compare diabetes in Milwaukee County.',semantic_parser=parser)
     assert first.response and first.response.reason is FailureReason.SOURCE_REQUIRED

@@ -444,6 +444,14 @@ Never put 'women ages 40-44' in one label: fixed_sex=Female, group_a.age=40-44,
 group_b.age=60-64. For women versus men at 60-64, fixed_age=60-64 and sex groups.
 For Black women versus White men, retain BOTH changing sex and race fields.
 Use summarize_by_rurality for fixed female/male/age populations across RUCC.
+For an unrestricted fixed-population summary across rural and metropolitan
+counties or by rurality, use summarize_by_rurality, rucc_adjacency,
+comparison_dimension=null, group_a=null, group_b=null and rurality_filter=null.
+The planned RUCC adjacency summary has Metro, Nonmetro adjacent and Nonmetro
+not adjacent groups; it does not produce a binary metro/nonmetro estimate.
+Use a rurality_filter only for an explicitly requested within-group restriction.
+Preserve explicit binary grouping, exclusions and additional population
+constraints; never convert them to an unrestricted summary.
 Retain rurality and county/state scope even if the combination is unsupported.
 Omit unstated fixed population totals, standardized age basis and years (null).
 RUCC 2023 is a classification timestamp, not a health observation year; do not
@@ -484,47 +492,6 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
             # this normalization only applies the documented evidence
             # domain contract when the model leaves it null.
             evidence_domain = parsed["evidence_domain"]
-
-            # Canonicalize fixed-population rurality summaries.
-            # The validated contract represents these as one fixed
-            # population summarized across RUCC adjacency groups,
-            # not as an explicit rurality group_a/group_b comparison.
-            multidimensional = parsed.get("multidimensional")
-
-            if (
-                isinstance(multidimensional, dict)
-                and multidimensional.get("operation")
-                == "summarize_by_rurality"
-            ):
-                group_a = multidimensional.get("group_a")
-                group_b = multidimensional.get("group_b")
-
-                def rurality_only(group):
-                    if group is None:
-                        return True
-                    if not isinstance(group, dict):
-                        return False
-                    return all(
-                        group.get(field) is None
-                        for field in (
-                            "sex",
-                            "age",
-                            "race_ethnicity",
-                        )
-                    )
-
-                if rurality_only(group_a) and rurality_only(group_b):
-                    multidimensional["comparison_dimension"] = None
-                    multidimensional["group_a"] = None
-                    multidimensional["group_b"] = None
-
-                    if (
-                        multidimensional.get("rurality_grouping")
-                        == "metro_nonmetro"
-                    ):
-                        multidimensional[
-                            "rurality_grouping"
-                        ] = "rucc_adjacency"
 
             if evidence_domain is None:
                 raw = question.raw_text.casefold()

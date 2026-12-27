@@ -2,7 +2,7 @@ name: EpiCounty V1.3.1 offline safety
 on:
   pull_request:
   push:
-    branches: ['feature/v1.3.1-release-qualification', 'feature/v1.3.1-qualification-remediation', 'feature/v1.3.1-direction-contract', 'feature/v1.3.1-age-population-contract', 'feature/v1.3.1-geography-contract']
+    branches: ['feature/v1.3.1-release-qualification', 'feature/v1.3.1-qualification-remediation', 'feature/v1.3.1-direction-contract', 'feature/v1.3.1-age-population-contract', 'feature/v1.3.1-geography-contract', 'feature/v1.3.1-rurality-contract']
   workflow_dispatch:
 permissions:
   contents: read

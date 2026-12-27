@@ -105,6 +105,102 @@ class ExactEvidenceJudge:
                                   "Offline exact-evidence fixture judge; not live semantic entailment")
 
 
+class RuralityContractChecks(unittest.TestCase):
+    def parsed(self, text, md):
+        return OfflineParser(text, "Stroke", md, year=2019).parse(ResearchQuestion(text))
+
+    def test_broad_pair_alternate_encodings_are_planned_only(self):
+        text = "Compare stroke burden among women across rural and metropolitan counties in 2019."
+        base = MD(fixed_sex="Female", operation="summarize_by_rurality",
+                  rurality_grouping="rucc_adjacency")
+        variants = [
+            base,
+            replace(base, rurality_grouping="metro_nonmetro"),
+            replace(base, rurality_grouping=None),
+            replace(base, comparison_dimension="rurality", group_a=Group(rurality="rural"),
+                    group_b=Group(rurality="metropolitan"), operation="compare_groups"),
+            replace(base, comparison_dimension="rurality", group_a=Group(rurality="rural"),
+                    group_b=Group(rurality="metro"), rurality_grouping="metro_nonmetro"),
+            replace(base, rurality_filter="rural"),
+            replace(base, rurality_filter="Metro"),
+            replace(base, rurality_filter="rural and metropolitan counties"),
+            replace(base, comparison_dimension="rurality", group_a=Group(rurality="rural counties"),
+                    group_b=Group(rurality="metropolitan counties"), operation="compare_groups"),
+        ]
+        for md in variants:
+            with self.subTest(md=md):
+                req = self.parsed(text, md)
+                self.assertEqual(req.multidimensional, md)  # original parse retained
+                result = apply_request_policy(req)
+                self.assertEqual(result.decision.value, "planned", result.reason)
+                norm = result.normalized_multidimensional
+                self.assertEqual(norm.capability_key, "sex_rurality")
+                self.assertIsNone(norm.comparison)
+                self.assertEqual(norm.operation.value, "summarize_by_rurality")
+                self.assertEqual(norm.geography.rurality_filter.state, ValueState.UNSPECIFIED)
+                self.assertEqual(norm.stratum.sex.value, "Female")
+                self.assertTrue(any("not a binary estimate" in a for a in result.assumptions))
+                self.assertIs(CAPABILITIES[norm.capability_key].state, CapabilityState.PLANNED)
+
+        age_text = "Compare stroke burden at ages 60 to 64 across metropolitan and rural counties in 2019."
+        age_md = replace(variants[3], fixed_sex=None, fixed_age="60-64")
+        result = apply_request_policy(self.parsed(age_text, age_md))
+        self.assertEqual(result.decision.value, "planned", result.reason)
+        self.assertEqual(result.normalized_multidimensional.capability_key, "age_rurality")
+        self.assertEqual(result.normalized_multidimensional.stratum.age.value, "60-64")
+
+    def test_preserve_constraints_and_reject_invented_filters(self):
+        broad = "Compare stroke burden among women across rural and metropolitan counties in 2019."
+        generic = "Female stroke burden by rurality in 2019."
+        base = MD(fixed_sex="Female", operation="summarize_by_rurality",
+                  rurality_grouping="rucc_adjacency")
+        bad = (
+            (broad, replace(base, rurality_filter="Nonmetro adjacent")),
+            (broad, replace(base, rurality_grouping="rucc_code")),
+            (broad, replace(base, comparison_dimension="rurality", group_a=Group(rurality="rural"))),
+            (broad, replace(base, comparison_dimension="rurality", group_a=Group(rurality="rural", sex="Female"),
+                            group_b=Group(rurality="metro"))),
+            (broad, replace(base, comparison_dimension="rurality", group_a=Group(rurality="rural"),
+                            group_b=Group(rurality="nonmetro adjacent"))),
+            (broad.replace(" in 2019", " excluding nonmetro adjacent counties in 2019"), base),
+            (broad.replace("across rural and metropolitan counties", "in rural counties"), base),
+            (broad.replace("across rural and metropolitan counties", "in rural counties"), replace(base, rurality_filter="Metro")),
+            (broad.replace("across rural and metropolitan counties", "in Metro counties"), base),
+            (broad.replace("across rural and metropolitan counties", "in Metro counties"),
+             replace(base, rurality_filter="Nonmetro adjacent")),
+            (broad.replace("across rural and metropolitan counties", "not in Metro counties"),
+             replace(base, rurality_filter="Metro")),
+            (broad.replace("across rural and metropolitan counties", "in binary rural versus metropolitan groups"), base),
+            (broad.replace("across rural and metropolitan counties", "in two rurality groups across rural and metropolitan counties"), base),
+            (generic, replace(base, rurality_filter="Metro")),
+            (generic, replace(base, rurality_filter="rural")),
+        )
+        for text, md in bad:
+            with self.subTest(text=text, md=md):
+                result = apply_request_policy(self.parsed(text, md))
+                self.assertIn(result.decision.value, {"reject", "clarify"}, result.reason)
+                self.assertIsNone(result.normalized_multidimensional)
+        for label in ("Metro", "Nonmetro adjacent", "Nonmetro not adjacent"):
+            text = f"Compare women and men with stroke within {label} counties in 2019."
+            md = MD(comparison_dimension="sex", group_a=Group(sex="Female"), group_b=Group(sex="Male"),
+                    rurality_grouping="rucc_adjacency", rurality_filter=label)
+            result = apply_request_policy(self.parsed(text, md))
+            self.assertEqual(result.decision.value, "planned", result.reason)
+            self.assertEqual(result.normalized_multidimensional.geography.rurality_filter.value, label)
+
+    def test_same_call_diagnostic_preserves_failed_rurality_fields(self):
+        from scripts.utilities.check_v1_3_live_semantics import semantic_snapshot
+        text = "Female stroke burden by rurality in 2019."
+        md = MD(fixed_sex="Female", operation="summarize_by_rurality", rurality_filter="rural")
+        req = self.parsed(text, md)
+        result = apply_request_policy(req)
+        captured = json.loads(semantic_snapshot(req, result))
+        self.assertEqual(captured["multidimensional"], asdict(md))
+        self.assertEqual(captured["decision"], "clarify")
+        self.assertIsNone(captured["normalized_capability"])
+        self.assertNotIn("explanation", captured)
+
+
 class MultidimensionalSemanticChecks(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

@@ -4,7 +4,7 @@ No IDs, SQL, execution tokens or population defaults come from the model.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 import re
 
 from ai.capabilities import (
@@ -157,6 +157,113 @@ def _value(dimension: Dimension, text: str | None) -> PopulationValue:
     return PopulationValue.subgroup(dimension, text)
 
 
+# The existing planned RUCC envelope is a three-group summary, not a binary
+# rural-versus-metro estimate. Only the explicitly broad "across ... counties"
+# form is equivalent to a request to explore that envelope.
+_BROAD_RURAL_PAIR = re.compile(
+    r"\bacross\s+(?:rural\s+and\s+(?:metropolitan|metro)|"
+    r"(?:metropolitan|metro)\s+and\s+rural)\s+counties\b", re.I)
+_BROAD_RURALITY = re.compile(r"\bby\s+rurality\b", re.I)
+_RURAL_RESTRICTION = re.compile(
+    r"\b(?:within|in|among|for|only|excluding|except|without)\s+"
+    r"(?:the\s+)?(nonmetro not adjacent|nonmetro adjacent|nonmetropolitan|"
+    r"nonmetro|metropolitan|metro|rural)\b", re.I)
+_RURAL_EXCLUSION = re.compile(
+    r"\b(?:only|exclude|excluding|except|without|rather than|instead|not|"
+    r"binary|two\s+(?:rurality\s+)?groups|two\s+(?:rurality\s+)?categories)\b", re.I)
+_EXPLICIT_BINARY = re.compile(
+    r"\b(?:binary|(?:two|2)\s+(?:rurality\s+)?(?:groups|categories)|metro[_-]nonmetro)\b|"
+    r"\b(?:rural|nonmetro|nonmetropolitan|metro|metropolitan)\s*"
+    r"(?:versus|vs\.?|/)\s*(?:rural|nonmetro|nonmetropolitan|metro|metropolitan)\b", re.I)
+
+
+def _label(text):
+    return " ".join(text.casefold().split()) if text is not None else None
+
+
+def _broad_rural_label(text):
+    label = _label(text)
+    if label in {"rural", "rural counties", "nonmetro", "nonmetro counties",
+                 "non-metropolitan", "nonmetropolitan", "non-metro"}:
+        return "rural"
+    if label in {"metro", "metropolitan", "metro counties", "metropolitan counties"}:
+        return "metro"
+    return None
+
+
+def _normalize_rurality_shape(md, text):
+    """Return a policy-local shape and an auditable planning assumption.
+
+    Never mutate the parser's response. Distinct, restricted or explicitly
+    binary geography cannot become an unrestricted three-group summary.
+    """
+    pair = _BROAD_RURAL_PAIR.search(text)
+    general = _BROAD_RURALITY.search(text)
+    if _EXPLICIT_BINARY.search(text) and (md.rurality_grouping or re.search(RURAL_WORDS, text, re.I)):
+        raise MultidimensionalPolicyError("Binary metro/nonmetro is not the validated RUCC adjacency envelope")
+    match = pair or general
+    if match:
+        remainder = text[:match.start()] + " " + text[match.end():]
+        if re.search(RURAL_WORDS, remainder, re.I) or _RURAL_EXCLUSION.search(remainder):
+            raise MultidimensionalPolicyError("Additional rurality restrictions require an explicit validated scope", clarify=True)
+        if md.rurality_grouping not in {None, "metro_nonmetro", "rucc_adjacency"}:
+            raise MultidimensionalPolicyError("This RUCC grouping is not in the validated contract envelope")
+        if md.rurality_filter is not None:
+            # A constituent label in an unambiguously inclusive pair is a
+            # redundant model field, not a requested restriction. An adjacency-
+            # specific label or any filter on generic "by rurality" is different.
+            redundant_pair = _label(md.rurality_filter) in {
+                "rural and metropolitan", "metropolitan and rural",
+                "rural and metro", "metro and rural",
+                "rural and metropolitan counties", "metropolitan and rural counties",
+            }
+            if not pair or (_broad_rural_label(md.rurality_filter) is None and not redundant_pair):
+                raise MultidimensionalPolicyError("Parsed rurality filter is not supported by the question", clarify=True)
+        if md.comparison_dimension not in {None, "rurality"}:
+            # Preserve a genuine sex/age comparison by rurality. Never recast
+            # it as a fixed-population summary or erase a competing filter.
+            if md.rurality_filter is not None:
+                raise MultidimensionalPolicyError("Parsed rurality filter is not supported by the question", clarify=True)
+            if md.rurality_grouping == "metro_nonmetro":
+                raise MultidimensionalPolicyError("This RUCC grouping is not in the validated contract envelope")
+            return md, None
+        if md.operation not in {"compare_groups", "summarize_by_rurality"}:
+            return md, None
+        groups = (md.group_a, md.group_b)
+        if any(group is not None for group in groups):
+            if not pair or any(group is None or any(
+                getattr(group, name) is not None for name in ("sex", "age", "race_ethnicity")
+            ) for group in groups):
+                raise MultidimensionalPolicyError("A rurality summary cannot discard competing population constraints", clarify=True)
+            if {_broad_rural_label(group.rurality) for group in groups} != {"rural", "metro"}:
+                raise MultidimensionalPolicyError("Rurality comparison groups do not match the broad question", clarify=True)
+        elif md.operation == "compare_groups":
+            raise MultidimensionalPolicyError("Two explicit comparison populations are required", clarify=True)
+        normalized = replace(md, operation="summarize_by_rurality",
+                             comparison_dimension=None, group_a=None, group_b=None,
+                             rurality_grouping="rucc_adjacency", rurality_filter=None)
+        return normalized, ("broad rurality request represented as the planned RUCC 2023 "
+                            "three-group adjacency summary; not a binary estimate or executed analysis")
+
+    # Explicit within-group restrictions must be retained; a broad rural label
+    # cannot be assigned to either nonmetro adjacency subgroup.
+    restrictions = _RURAL_RESTRICTION.findall(text)
+    if restrictions:
+        labels = set()
+        for restriction in restrictions:
+            value = _value(Dimension.RURALITY, restriction)
+            labels.add(value.value)
+        if len(labels) != 1 or not md.rurality_filter:
+            raise MultidimensionalPolicyError("Explicit rurality restriction requires its validated filter", clarify=True)
+        if _value(Dimension.RURALITY, md.rurality_filter).value not in labels:
+            raise MultidimensionalPolicyError("Parsed rurality filter conflicts with the question", clarify=True)
+        if re.search(r"\b(?:excluding|except|without|rather than|instead|not\s+(?:in|within|among))\b", text, re.I):
+            raise MultidimensionalPolicyError("Rurality exclusions are not supported")
+    elif md.rurality_filter is not None:
+        raise MultidimensionalPolicyError("Parsed rurality filter is not supported by the question", clarify=True)
+    return md, None
+
+
 def normalize_multidimensional(request) -> NormalizedMultidimensional:
     md = request.multidimensional
     if not isinstance(md, MultidimensionalRequest):
@@ -180,6 +287,7 @@ def normalize_multidimensional(request) -> NormalizedMultidimensional:
         raise MultidimensionalPolicyError("Unsupported analytical operation")
     if md.comparison_dimension == "multiple":
         raise MultidimensionalPolicyError("Two changing demographic dimensions are not supported")
+    md, rurality_assumption = _normalize_rurality_shape(md, text)
     ordered_sexes = tuple(dict.fromkeys("Female" if re.fullmatch(r"women|woman|female|females", m, re.I) else "Male"
                           for m in re.findall(SEX_WORDS, text, re.I)))
     sexes = set(ordered_sexes)
@@ -255,6 +363,8 @@ def normalize_multidimensional(request) -> NormalizedMultidimensional:
         raise MultidimensionalPolicyError("Sex × age × rurality is not validated")
     key = ("age_rurality" if age_specific else "sex_rurality") if rural else "sex_age"
     assumptions = []
+    if rurality_assumption:
+        assumptions.append(f"{POLICY_VERSION}/{key}: {rurality_assumption}")
     if request.evidence_domain is None:
         assumptions.append(f"{POLICY_VERSION}/{key}: source=IHME (only supported new health-evidence envelope)")
     if request.county_name is None and md.state_name is None and request.geographic_scope is None:
