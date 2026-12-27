@@ -143,6 +143,8 @@ def _execute(
     *,
     assumptions: list[str] | None = None,
 ) -> RequestPolicyResult:
+    from ai.constraint_contract import normalize_geographic_scope
+    request = replace(request, geographic_scope=normalize_geographic_scope(request.geographic_scope))
     return RequestPolicyResult(
         request=request,
         decision=RequestPolicyDecision.EXECUTE,

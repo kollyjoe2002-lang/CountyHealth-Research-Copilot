@@ -7,7 +7,7 @@ import re
 
 from ai.constraint_contract import (
     DIRECTION_SCHEMA_VALUES, bare_profile_place_mention,
-    direction_schema_instructions, normalize_direction,
+    direction_schema_instructions, normalize_direction, normalize_geographic_scope,
 )
 
 from ai.multidimensional_request import (
@@ -424,6 +424,11 @@ Use multidimensional=null unless independent population constraints exist.
 Use geographic_scope only for a geographic scope that is
 analytically broader than a specifically named county, such
 as a state, region, or national scope.
+For the unrestricted U.S. county universe, use exactly "United States"
+(including "the nation", nationwide and across U.S. counties). Do not
+populate county_name with a national label. If no scope is given use null.
+Preserve explicit states, regions, foreign geographies, exclusions and
+other narrower scopes as written; never substitute "United States".
 
 If a county is named and the state appears only as part of
 that county's name, do not separately populate
@@ -577,7 +582,9 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
                 ),
                 direction=normalize_direction(intent, parsed["direction"]),
                 geographic_scope=(
-                    parsed["geographic_scope"]
+                    normalize_geographic_scope(parsed["geographic_scope"])
+                    if parsed.get("multidimensional") is None
+                    else parsed["geographic_scope"]
                 ),
                 evidence_domain=(
                     evidence_domain

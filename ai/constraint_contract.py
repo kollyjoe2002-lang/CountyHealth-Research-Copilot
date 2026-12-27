@@ -52,9 +52,29 @@ _CATALOG = {"resolve_county": "get_counties", "resolve_counties": "get_counties"
             "resolve_cause": None, "resolve_groups": "get_disparity_groups"}
 _ID_CONTEXT = {"county": "fips", "cause": "cause_id", "measure": "places_measure_id",
                "group_a": "group_a_id", "group_b": "group_b_id"}
-_NATIONAL = {"united states", "united states of america", "us", "usa", "national",
-             "nationwide", "all us counties", "united states counties", "u s counties",
-             "u s", "u s a", "national county universe", "all counties", "us counties"}
+NATIONAL_GEOGRAPHIC_SCOPE = "United States"
+# Closed vocabulary: exact whole-scope aliases only; no substring matching.
+_NATIONAL = frozenset({
+    "united states", "the united states", "united states of america",
+    "the united states of america", "us", "usa", "u s", "u s a",
+    "national", "nationally", "nation", "the nation", "nationwide",
+    "national county universe", "national counties", "nationwide counties",
+    "all counties", "all us counties", "all u s counties",
+    "united states counties", "us counties", "u s counties",
+    "all united states counties", "across us counties", "across u s counties",
+    "across all us counties", "across all u s counties", "across all counties",
+    "across the united states", "across united states", "across the nation",
+})
+# These explicit narrower universes must not be replaced by the national one,
+# even if the parser emits a national alias or omits scope.
+_NARROW_NATIONAL_SCOPE = re.compile(
+    r"\b(?:lower\s+48|(?:contiguous|continental)\s+(?:United States|U\.?S\.?)"
+    r"|(?:excluding|except|without)\s+(?:the\s+)?(?:U\.?S\.?\s+)?(?:territories|states|counties)"
+    r"|(?:only|restricted to)\s+(?:the\s+)?(?:48|50)\s+states)\b", re.I)
+_BROADER_COUNTY_SCOPE = re.compile(
+    r"\b(?:nationwide|nationally|across (?:the )?(?:United States|nation)"
+    r"|across (?:all |U\.?S\.? )?counties|(?:in|throughout) the nation"
+    r"|throughout (?:the )?United States)\b", re.I)
 _STATES = ("Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|Puerto Rico|District of Columbia")
 _STATE = re.compile(r"\b(?:" + _STATES + r")\b", re.I)
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
@@ -81,6 +101,13 @@ def _stop(reason, detail):
 
 def _norm(value):
     return " ".join(re.sub(r"[^a-z0-9]+", " ", str(value).casefold()).split())
+
+
+def normalize_geographic_scope(scope):
+    """Map exact national aliases only; preserve absence and restrictions."""
+    if scope is not None and _norm(scope) in _NATIONAL:
+        return NATIONAL_GEOGRAPHIC_SCOPE
+    return scope
 
 
 @dataclass(frozen=True)
@@ -216,10 +243,12 @@ def check_constraints(intent, source, raw, county, cause, dimension, groups,
             _stop(R.POPULATION_CONSTRAINT_UNSUPPORTED, "A possible additional population constraint is not represented by the comparison.")
     if _POP.search(raw) and disparity and re.search(r"\b(?:children|adolescents|elderly|seniors|pregnant|under\s+\d{1,3}|over\s+\d{1,3})\b", raw, re.I):
         _stop(R.POPULATION_CONSTRAINT_UNSUPPORTED, "A possible population restriction is not represented by the comparison.")
-    if (scope and _norm(scope) not in _NATIONAL) or (county and "county" not in bindings):
+    if (scope is not None and normalize_geographic_scope(scope) != NATIONAL_GEOGRAPHIC_SCOPE) or (county and "county" not in bindings):
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "The selected operation cannot apply this geographic restriction.")
-    if scope and "county" in bindings:
+    if scope is not None and "county" in bindings:
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "The selected operation cannot combine county and broader geographic scopes.")
+    if _NARROW_NATIONAL_SCOPE.search(raw):
+        _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "A restricted national universe is not supported by this operation.")
     geographic_text = raw
     # Alaska within the actual race label is not a state qualifier. Mask only
     # that exact label when the comparison carries it; a second Alaska mention
@@ -231,7 +260,7 @@ def check_constraints(intent, source, raw, county, cause, dimension, groups,
             "racial group", raw, flags=re.I)
     if "county" not in bindings and (_STATE.search(geographic_text) or re.search(r"\b(?:northeastern|northwestern|southeastern|southwestern|midwestern|southern|northern|western|eastern|coastal)\s+(?:U\.?S\.?\s+)?counties\b", raw, re.I) or re.search(r"\b(?:in|within|for|of)\s+[A-Za-z][A-Za-z .-]{1,45}\s+County\b", raw, re.I)):
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "A possible subnational geography is not supported by the national operation.")
-    if "county" in bindings and re.search(r"\b(?:nationwide|nationally|across (?:the )?United States|across (?:all |U\.?S\.? )?counties)\b", raw, re.I):
+    if "county" in bindings and _BROADER_COUNTY_SCOPE.search(raw):
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "A possible broader geographic scope cannot be represented by the county operation.")
     if not rurality and re.search(RURAL_WORDS, raw, re.I):
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "This operation cannot apply a rurality restriction.")
@@ -324,7 +353,7 @@ def contract_for(classified, *, original=None):
               "county": county, "cause": cause, "measure": cause,
               "dimension": dimension, "group_a": groups[0] if groups else None,
               "group_b": groups[1] if len(groups) > 1 else None,
-              "geography": scope or ("county" if "county" in _PARAMS[route[0]].values() else "United States"),
+              "geography": normalize_geographic_scope(scope) if scope is not None else ("county" if "county" in _PARAMS[route[0]].values() else NATIONAL_GEOGRAPHIC_SCOPE),
               "direction": normalize_direction(intent, direction), "profile_limit": 10}
     if intent == "trend_comparison":
         values.update(first_year=years[0] if years else 2000,

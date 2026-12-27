@@ -60,6 +60,66 @@ class ConstraintSafety(unittest.TestCase):
             self.assertEqual(result.decision, D.REJECT)
             self.assertEqual(result.failure_reason, R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
 
+    def test_national_scope_contract_across_routes(self):
+        cases = (
+            request("What counties lead the nation in ischemic heart disease YLL rate in 2019?",
+                    I.COUNTY_RANKING, county_name=None, cause_name="ischemic heart disease"),
+            request("Compare men and women for stroke across U.S. counties",
+                    I.DEMOGRAPHIC_DISPARITY, county_name=None,
+                    demographic_dimension="Sex", demographic_groups=["Men", "Women"]),
+            request("Compare CDC PLACES and IHME stroke disparity by sex for men and women",
+                    I.DEMOGRAPHIC_DISPARITY, county_name=None, evidence_domain="PLACES_IHME",
+                    demographic_dimension="Sex", demographic_groups=["Men", "Women"]),
+            request("Compare CDC PLACES and IHME stroke across rural and metropolitan counties",
+                    I.RURALITY_COMPARISON, county_name=None, evidence_domain="PLACES_IHME"),
+        )
+        aliases = ("United States", "national", "nation", "the nation", "U.S. counties",
+                   "across U.S. counties", "the United States", "nationwide counties",
+                   "across all U.S. counties", "across the nation", "nationally")
+        for req in cases:
+            for alias in aliases:
+                with self.subTest(intent=req.intent, source=req.evidence_domain, scope=alias):
+                    original = replace(req, geographic_scope=alias)
+                    policy = apply_request_policy(original)
+                    self.assertIs(policy.decision, D.EXECUTE)
+                    self.assertEqual(policy.request.geographic_scope, "United States")
+                    classified, plan = plan_for(original)
+                    self.assertEqual(plan.constraint_contract.value("geography"), "United States")
+                    geography = next(c for c in plan.constraint_contract.constraints if c.name == "geography")
+                    self.assertEqual(geography.requested, alias)
+                    assert_plan_bindings(plan, plan.constraint_contract)
+                    # Direct planner invocation also canonicalizes a synonym.
+                    classified.extracted_entities["geographic_scope"] = alias
+                    self.assertTrue(build_analysis_plan(classified).steps)
+            for invalid in ("Wisconsin", "United States excluding Alaska", "worldwide",
+                            "Canada", "national except territories", "lower 48", ""):
+                with self.subTest(intent=req.intent, scope=invalid):
+                    outcome = apply_request_policy(replace(req, geographic_scope=invalid))
+                    self.assertIs(outcome.decision, D.REJECT)
+                    self.assertIs(outcome.failure_reason, R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+            self.assertIs(apply_request_policy(replace(req, county_name="Milwaukee County",
+                                                      geographic_scope="the nation")).failure_reason,
+                          R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+
+    def test_national_alias_does_not_erase_geographic_restriction(self):
+        for restriction in ("in Wisconsin", "excluding Alaska", "in the lower 48",
+                            "in the contiguous United States", "excluding territories"):
+            for scope in (None, "nation", "United States"):
+                req = request("Rank counties by stroke YLL rate " + restriction,
+                              I.COUNTY_RANKING, county_name=None, geographic_scope=scope)
+                self.assertIs(apply_request_policy(req).failure_reason,
+                              R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+        for intent, changes in ((I.COUNTY_PROFILE, {"cause_name": None}),
+                                (I.COUNTY_CAUSE_SNAPSHOT, {}),
+                                (I.TREND_COMPARISON, {"year": None})):
+            req = request("Analyze Milwaukee County", intent, **changes)
+            for alias in ("nation", "across U.S. counties", "United States"):
+                self.assertIs(apply_request_policy(replace(req, geographic_scope=alias)).failure_reason,
+                              R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+            scope_dropped = replace(req, question=ResearchQuestion("Analyze Milwaukee County across the nation"))
+            self.assertIs(apply_request_policy(scope_dropped).failure_reason,
+                          R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+
     def test_geography_and_time_and_source_constraints(self):
         cases = [
             (request("Compare stroke between men and women in Milwaukee County", I.DEMOGRAPHIC_DISPARITY,

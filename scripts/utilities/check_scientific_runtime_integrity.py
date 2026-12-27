@@ -280,6 +280,55 @@ class ScientificChecks(unittest.TestCase):
             self.assertIs(apply_request_policy(req).failure_reason, FailureReason.UNCONSUMED_REQUEST_CONSTRAINT)
             self.assertEqual(req.direction, label)
 
+    def test_parser_geographic_scope_and_matrix_diagnostic(self):
+        from ai.openai_semantic_parser import OpenAISemanticParser
+        from ai.request_policy import apply_request_policy
+        from ai.conversation_contracts import FailureReason
+        from scripts.utilities import check_v1_question_matrix as matrix
+        parser = OpenAISemanticParser.__new__(OpenAISemanticParser)
+        parser.model = "offline-fixture"
+        parser.client = Mock()
+        question = "What counties lead the nation in ischemic heart disease YLL rate in 2019?"
+        data = dict(intent="county_ranking", confidence=0.96, county_name=None,
+                    cause_name="ischemic heart disease", year=2019, start_year=None, end_year=None,
+                    demographic_dimension=None, demographic_groups=[], direction="highest",
+                    geographic_scope=None, evidence_domain="IHME", needs_clarification=False,
+                    clarification_question=None, explanation="not logged", multidimensional=None)
+        def parse(scope):
+            parser.client.responses.create.return_value = SimpleNamespace(
+                output_text=json.dumps(dict(data, geographic_scope=scope)), model="offline-fixture")
+            return parser.parse(ResearchQuestion(question))
+        for alias in ("nation", "the nation", "across U.S. counties", "nationwide counties"):
+            req = parse(alias)
+            self.assertEqual(req.geographic_scope, "United States")
+            self.assertEqual(apply_request_policy(req).decision.value, "execute")
+        for scope in ("Wisconsin", "United States excluding Alaska", "Canada"):
+            req = parse(scope)
+            self.assertEqual(req.geographic_scope, scope)
+            self.assertIs(apply_request_policy(req).failure_reason,
+                          FailureReason.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+        instructions = parser.client.responses.create.call_args.kwargs["instructions"]
+        self.assertIn('exactly "United States"', instructions)
+        self.assertIn("Preserve explicit states", instructions)
+        case = matrix.QuestionCase("fixture", "county_ranking", question, "county_ranking")
+        # Use the original semantic response, including rejected literal scope,
+        # rather than calling the model again to diagnose a different response.
+        with patch.object(matrix, "OpenAISemanticParser") as factory, \
+             patch.object(matrix, "answer_research_question") as answer:
+            factory.return_value.parse.return_value = req
+            def fail(text, *, semantic_parser):
+                self.assertIs(semantic_parser.parse(ResearchQuestion(text)), req)
+                raise ValueError("synthetic rejection")
+            answer.side_effect = fail
+            passed, message = matrix.run_case(case)
+            self.assertFalse(passed)
+            factory.return_value.parse.assert_called_once()
+            captured = json.loads(message.split("Same-call semantic request: ", 1)[1])
+            self.assertEqual(captured["geographic_scope"], "Canada")
+            self.assertEqual(captured["intent"], "county_ranking")
+            self.assertNotIn("explanation", captured)
+            self.assertNotIn("not logged", message)
+
     def test_explicit_age_comparison_normalization_and_fail_closed(self):
         from ai.openai_semantic_parser import OpenAISemanticParser
         from ai.request_policy import apply_request_policy

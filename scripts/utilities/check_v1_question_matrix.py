@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+
+from ai.openai_semantic_parser import OpenAISemanticParser
 
 from ai.research_assistant import (
     answer_research_question,
@@ -378,15 +381,51 @@ def print_header() -> None:
     print()
 
 
+class RecordingParser:
+    """Capture the exact request from the one live parse used by this case."""
+
+    def __init__(self):
+        self.request = None
+
+    def parse(self, question):
+        self.request = OpenAISemanticParser().parse(question)
+        return self.request
+
+    def diagnostic(self):
+        req = self.request
+        if req is None:
+            return "Semantic request unavailable (parse did not complete)"
+        # Fixed qualification questions only. Never log provider payload,
+        # explanations, credentials, exception messages or arbitrary metadata.
+        fields = {
+            "intent": req.intent.value,
+            "county_name": req.county_name,
+            "geographic_scope": req.geographic_scope,
+            "cause_name": req.cause_name,
+            "evidence_domain": req.evidence_domain,
+            "year": req.year,
+            "start_year": req.start_year,
+            "end_year": req.end_year,
+            "direction": req.direction,
+            "demographic_dimension": req.demographic_dimension,
+            "demographic_groups": req.demographic_groups,
+            "multidimensional_present": req.multidimensional is not None,
+            "needs_clarification": req.needs_clarification,
+        }
+        # Only these bounded semantic fields are recorded, no second API call.
+        return "Same-call semantic request: " + json.dumps(fields, ensure_ascii=True)
+
+
 def run_case(
     case: QuestionCase,
 ) -> tuple[bool, str]:
+    parser = RecordingParser()
     try:
         (
             interpretation_input,
             interpretation,
         ) = answer_research_question(
-            case.question
+            case.question, semantic_parser=parser
         )
 
         actual_intent = (
@@ -451,7 +490,8 @@ def run_case(
                 False,
                 (
                     "Unexpected rejection: "
-                    f"{type(exc).__name__}: {exc}"
+                    f"{type(exc).__name__}: {exc}\n"
+                    + parser.diagnostic()
                 ),
             )
 
