@@ -127,6 +127,32 @@ def _route(intent, source):
     return route
 
 
+def bare_profile_place_mention(raw):
+    """Preserve a literal place-like mention without resolving city vs county."""
+    match = re.fullmatch(r"\s*(?i:what about)\s+([A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*){0,3})\s*[?]?\s*", raw)
+    if not match:
+        return None
+    mention = match.group(1)
+    if re.search(r"\b(?:County|Parish|Borough|Census Area)\b", mention):
+        return None
+    return mention
+
+
+def normalize_direction(intent, direction):
+    """Only canonicalize explicit synonymous descriptive comparison labels."""
+    if direction is None:
+        return None
+    if getattr(intent, "value", intent) != "demographic_disparity":
+        return direction
+    aliases = {
+        "more affected": "higher", "less affected": "lower",
+        "higher burden": "higher", "lower burden": "lower",
+        "greater": "higher", "greater than": "higher",
+        "less than": "lower", "higher than": "higher", "lower than": "lower",
+    }
+    return aliases.get(_norm(direction), direction)
+
+
 def check_constraints(intent, source, raw, county, cause, dimension, groups,
                       scope, years, direction=None):
     """Validate material constraint compatibility before defaults/resolution."""
@@ -151,7 +177,16 @@ def check_constraints(intent, source, raw, county, cause, dimension, groups,
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "The selected operation cannot apply this geographic restriction.")
     if scope and "county" in bindings:
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "The selected operation cannot combine county and broader geographic scopes.")
-    if "county" not in bindings and (_STATE.search(raw) or re.search(r"\b(?:northeastern|northwestern|southeastern|southwestern|midwestern|southern|northern|western|eastern|coastal)\s+(?:U\.?S\.?\s+)?counties\b", raw, re.I) or re.search(r"\b(?:in|within|for|of)\s+[A-Za-z][A-Za-z .-]{1,45}\s+County\b", raw, re.I)):
+    geographic_text = raw
+    # Alaska within the actual race label is not a state qualifier. Mask only
+    # that exact label when the comparison carries it; a second Alaska mention
+    # or an explicit structured geographic scope still fails closed.
+    if disparity and dimension == "Race / ethnicity" and any(
+            re.search(r"\bAlaska\s+Native(?:s)?\b", str(group), re.I) for group in groups):
+        geographic_text = re.sub(
+            r"\bAlaska\s+Native(?:s)?\b(?!\s+(?:count(?:y|ies)|regions?|areas?|villages?|communities|community|lands?|territor(?:y|ies))\b)",
+            "racial group", raw, flags=re.I)
+    if "county" not in bindings and (_STATE.search(geographic_text) or re.search(r"\b(?:northeastern|northwestern|southeastern|southwestern|midwestern|southern|northern|western|eastern|coastal)\s+(?:U\.?S\.?\s+)?counties\b", raw, re.I) or re.search(r"\b(?:in|within|for|of)\s+[A-Za-z][A-Za-z .-]{1,45}\s+County\b", raw, re.I)):
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "A possible subnational geography is not supported by the national operation.")
     if "county" in bindings and re.search(r"\b(?:nationwide|nationally|across (?:the )?United States|across (?:all |U\.?S\.? )?counties)\b", raw, re.I):
         _stop(R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED, "A possible broader geographic scope cannot be represented by the county operation.")
@@ -208,7 +243,7 @@ def check_constraints(intent, source, raw, county, cause, dimension, groups,
             "demographic_disparity": {"higher", "lower", "difference", "compare", "comparison"},
             "rurality_comparison": {"compare", "comparison"},
         }.get(intent, set())
-        if _norm(direction) not in allowed:
+        if _norm(normalize_direction(intent, direction)) not in allowed:
             _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "The requested direction or selection is not represented by the analysis.")
     if intent in {"county_ranking", "demographic_disparity"} and re.search(r"\b(?:top|bottom|first|last)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b", raw, re.I):
         _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "A requested ranking subset is not supported.")

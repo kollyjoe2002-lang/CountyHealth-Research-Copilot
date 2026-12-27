@@ -81,6 +81,39 @@ class Integrity(unittest.TestCase):
                 self.assertTrue(bundle.receipt.observations)
                 self.assertEqual(bundle.receipt.contract,plan.constraint_contract)
 
+    def test_export_qualification_identity_and_provenance(self):
+        from ai.exporter import build_docx_document
+        from ai.report_writer import write_research_report, report_to_markdown
+        from scripts.utilities.check_ai_exporter import validate_export_identity
+        req = request("Tell me about Albany County, Wyoming.", I.COUNTY_PROFILE,
+                      county_name="Albany County, Wyoming", cause_name=None)
+        with patch.dict(IDS, {"county":"56001"}):
+            plan = resolved(req)
+        plan.resolved_context["location_name"] = "Albany County (Wyoming)"
+        plan.constraint_contract = bind_catalog_resolution(plan, plan.constraint_contract)
+        def profile_rows(fn, **params):
+            df = frames(fn, params)
+            if fn == "get_bmi_summary":
+                df = df.assign(metric="mean bmi", value=28.5, lower=27.0, upper=30.0)
+            elif fn == "get_top_causes":
+                df = df.assign(county_cause_rank=1, cause_name="Stroke", lower=10.0, upper=14.0, national_county_rank=2, burden_percentile=90.0)
+            elif fn == "get_long_term_change":
+                df = df.assign(cause_name="Stroke", yll_rate_2000=11.0, yll_rate_2019=12.0, absolute_change_2000_2019=1.0, percent_change_2000_2019=9.09, trend_direction="Increase")
+            return df
+        funcs = {fn: (lambda fn: lambda **p: profile_rows(fn, **p))(fn)
+                 for fn in plan.constraint_contract.route}
+        with patch.dict("ai.executor.APPROVED_FUNCTIONS", funcs):
+            bundle = execute_plan(plan)
+        report = write_research_report(bundle)
+        document = build_docx_document(report)
+        markdown = report_to_markdown(report)
+        validate_export_identity(bundle, report, document, markdown)
+        with self.assertRaises(AssertionError):
+            validate_export_identity(bundle, report, document, markdown.replace("We analyzed (verified execution)", ""))
+        document.paragraphs[0].text = "Wrong population or title"
+        with self.assertRaises(AssertionError):
+            validate_export_identity(bundle, report, document, markdown)
+
     def test_wrong_geography_cause_year_groups_and_measure(self):
         for req in CASES:
             plan = resolved(req)

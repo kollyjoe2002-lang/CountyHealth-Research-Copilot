@@ -189,6 +189,86 @@ class ScientificChecks(unittest.TestCase):
         with self.assertRaises(ConstraintViolation):
             report_to_markdown(replace(report, findings=["PLACES prevalence rose."]))
 
+    def test_source_claim_contract_and_mutations(self):
+        from dataclasses import replace
+        from scripts.utilities.check_ai_evidence_claims import validate_claim_provenance
+        bundle = self.cross_source()
+        claims = build_evidence_claims(bundle)
+        validate_claim_provenance(bundle, claims)
+        for i, claim in enumerate(claims):
+            if claim.source_function != "source_provenance":
+                continue
+            for invalid in (replace(claim, metadata={}), replace(claim, text="Unverified claim"),
+                            replace(claim, units="per 100,000")):
+                with self.assertRaises(AssertionError):
+                    validate_claim_provenance(bundle, claims[:i] + [invalid] + claims[i+1:])
+            with self.assertRaises(AssertionError):
+                validate_claim_provenance(bundle, claims[:i] + claims[i+1:])
+
+    def test_parser_preserves_bare_place_and_normalizes_direction(self):
+        from ai.openai_semantic_parser import OpenAISemanticParser
+        from ai.request_policy import apply_request_policy
+        parser = OpenAISemanticParser.__new__(OpenAISemanticParser)
+        parser.model = "offline-fixture"
+        parser.client = Mock()
+        data = dict(intent="county_profile", confidence=0.95, county_name=None,
+                    cause_name=None, year=None, start_year=None, end_year=None,
+                    demographic_dimension=None, demographic_groups=[], direction=None,
+                    geographic_scope=None, evidence_domain=None, needs_clarification=False,
+                    clarification_question=None, explanation="", multidimensional=None)
+        def parse(text, **changes):
+            parser.client.responses.create.return_value = SimpleNamespace(
+                output_text=json.dumps(dict(data, **changes)), model="offline-fixture")
+            return parser.parse(ResearchQuestion(text))
+        req = parse("What about Milwaukee?")
+        self.assertEqual(req.county_name, "Milwaukee")
+        self.assertTrue(req.needs_clarification)
+        self.assertEqual(apply_request_policy(req).decision.value, "clarify")
+        guessed = parse("What about Milwaukee?", county_name="Milwaukee County")
+        self.assertEqual(guessed.county_name, "Milwaukee")
+        from ai.research_assistant import run_research_assistant
+        from ai.conversation_contracts import FailureReason
+        with patch("ai.research_assistant.persist_research_telemetry"), patch(
+                "ai.research_assistant.execute_plan") as executor:
+            outcome = run_research_assistant("What about Milwaukee?", semantic_parser=parser,
+                                             conversation_mode=True)
+        self.assertEqual(outcome.status, "clarify")
+        self.assertIs(outcome.failure_reason, FailureReason.AMBIGUOUS_COUNTY)
+        executor.assert_not_called()
+        req = parse("Are Black people more affected by diabetes than White people?",
+                    intent="demographic_disparity", cause_name="diabetes",
+                    demographic_dimension="Race / ethnicity", demographic_groups=["Black","White"],
+                    direction="more_affected", year=2019, evidence_domain="IHME")
+        self.assertEqual(req.direction, "higher")
+        self.assertEqual(apply_request_policy(req).decision.value, "execute")
+
+    def test_disparity_provider_stays_subject_to_independent_entailment(self):
+        from ai.models import InterpretationInput, EvidenceClaim, EntailmentJudgment, EntailmentLabel
+        from ai.openai_interpretation_provider import OpenAIInterpretationProvider
+        from ai.entailment_judge import EntailmentJudgeError, validate_model_entailment
+        claims = [EvidenceClaim("disparity.context", "The comparison uses county-level YLL rates.", "resolved_context"),
+                  EvidenceClaim("disparity.direction_counts", "Group A had the higher estimated rate in 2 counties.", "deterministic_interpretation"),
+                  EvidenceClaim("disparity.counties_compared", "Three counties had complete estimates.", "deterministic_interpretation")]
+        input_ = InterpretationInput(ResearchQuestion("Compare groups"), AnalysisIntent.DEMOGRAPHIC_DISPARITY, claims)
+        provider = OpenAIInterpretationProvider.__new__(OpenAIInterpretationProvider)
+        provider.model = "offline-fixture"
+        provider.client = Mock()
+        provider.client.responses.create.return_value = SimpleNamespace(model="offline-fixture", output_text=json.dumps({
+            "direct_answer":{"text":claims[0].text+" "+claims[1].text,"supporting_claim_ids":[c.claim_id for c in claims[:2]]},
+            "interpretation":[{"text":claims[2].text,"supporting_claim_ids":[claims[2].claim_id]}],
+            "limitations":[], "follow_up_questions":[], "warnings":[]}))
+        result = provider.interpret(input_)
+        instructions = provider.client.responses.create.call_args.kwargs["instructions"]
+        self.assertIn("Copy complete relevant claim sentences verbatim", instructions)
+        self.assertIn("disparity.places_prevalence_context", instructions)
+        judge = Mock()
+        for label in (EntailmentLabel.UNSUPPORTED, EntailmentLabel.CONTRADICTED):
+            judge.judge.return_value = EntailmentJudgment(label, "Synthetic refusal")
+            with self.assertRaises(EntailmentJudgeError):
+                validate_model_entailment(input_, result, judge=judge)
+        judge.judge.return_value = EntailmentJudgment(EntailmentLabel.ENTAILED, "Synthetic pass")
+        self.assertIs(validate_model_entailment(input_, result, judge=judge), result)
+
     def test_no_activation(self):
         from ai.capabilities import CAPABILITIES
         for key in ("sex_age","sex_rurality","age_rurality"):

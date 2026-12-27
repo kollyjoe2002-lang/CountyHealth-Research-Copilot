@@ -12,6 +12,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 
+from ai.evidence_integrity import verify_receipt
+from ai.scientific_provenance import IHME_PROVENANCE
 from ai.classifier import classify_question  # noqa: E402
 from ai.executor import execute_plan  # noqa: E402
 from ai.exporter import (  # noqa: E402
@@ -33,6 +35,29 @@ OUTPUT_DIR = (
 QUESTION = (
     "Tell me about Albany County, Wyoming."
 )
+
+
+def validate_export_identity(evidence, report, document, markdown):
+    """Validate executed identity and exact provenance in both formats."""
+    verify_receipt(evidence, required=True)
+    receipt = evidence.receipt
+    assert receipt is not None
+    executed = dict(receipt.executed)
+    assert executed["Operation"] == "County Profile"
+    assert executed["Source"] == "IHME"
+    assert executed["County FIPS"] == "56001"
+    assert executed["Period"] == "2019"
+    assert report.title == receipt.title
+    assert document.paragraphs[0].text == receipt.title
+    assert markdown.splitlines()[0] == "# " + receipt.title
+    paragraph_text = "\n".join(p.text for p in document.paragraphs)
+    for value in (
+        "You asked", "We analyzed (verified execution)", "Executive Summary",
+        "Methods", "Key Findings", "Limitations", "Analytical Provenance",
+        "Mean BMI", receipt.requested, IHME_PROVENANCE, *receipt.lines(),
+    ):
+        assert value in paragraph_text, f"DOCX report is missing: {value}"
+        assert value in markdown, f"Markdown report is missing: {value}"
 
 
 def main() -> None:
@@ -99,27 +124,7 @@ def main() -> None:
         docx_path
     )
 
-    paragraph_text = "\n".join(
-        paragraph.text
-        for paragraph in document.paragraphs
-    )
-
-    required_text = [
-        "County Public Health Profile",
-        "Research Question",
-        "Executive Summary",
-        "Methods",
-        "Key Findings",
-        "Limitations",
-        "Analytical Provenance",
-        "Mean BMI",
-    ]
-
-    for value in required_text:
-        if value not in paragraph_text:
-            raise AssertionError(
-                f"DOCX report is missing: {value}"
-            )
+    validate_export_identity(evidence, report, document, markdown_path.read_text(encoding="utf-8"))
 
     if len(document.tables) < 1:
         raise AssertionError(

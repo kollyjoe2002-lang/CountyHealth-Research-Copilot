@@ -5,6 +5,7 @@ from time import perf_counter
 from ai.entailment_judge import OpenAIEntailmentJudge, validate_model_entailment
 from ai.executor import execute_plan
 from ai.constraint_contract import ConstraintViolation
+from ai.conversation_contracts import FailureReason
 from ai.interpreter import build_interpretation_input
 from ai.interpretation_validator import validate_interpretation_result
 from ai.models import (
@@ -216,7 +217,8 @@ def run_research_assistant(
         policy_result = apply_request_policy(
             semantic_request
         )
-        if conversation_mode and policy_result.decision is not RequestPolicyDecision.REJECT:
+        if (conversation_mode and policy_result.decision is not RequestPolicyDecision.REJECT
+                and policy_result.failure_reason is not FailureReason.AMBIGUOUS_COUNTY):
             from ai.conversation_state import conversation_preflight
             preflight = conversation_preflight(semantic_request)
 
@@ -327,7 +329,6 @@ def run_research_assistant(
 
         if not resolved_plan.resolved_context.get("multidimensional"):
             from ai.constraint_contract import assert_plan_bindings
-            from ai.conversation_contracts import FailureReason
             if resolved_plan.constraint_contract is None:
                 raise ConstraintViolation(FailureReason.UNCONSUMED_REQUEST_CONSTRAINT,
                                           "The resolved assistant plan has no constraint contract.")
@@ -408,7 +409,6 @@ def run_research_assistant(
         record_event("orchestration", error=exc)
         if conversation_mode:
             from ai.models import SemanticAnalysisRequest, AnalysisIntent, RequestPolicyResult
-            from ai.conversation_contracts import FailureReason
             request = locals().get("semantic_request") or SemanticAnalysisRequest(
                 ResearchQuestion(cleaned), AnalysisIntent.UNKNOWN, 0.0)
             return finalize(ResearchAssistantOutcome("infrastructure_error", request,

@@ -2101,7 +2101,9 @@ def build_evidence_claims(
     from ai.scientific_provenance import IHME_PROVENANCE, PLACES_HISTORY, includes_ihme, includes_places
     if includes_ihme(bundle.context):
         claims.append(EvidenceClaim("source.ihme_provenance", IHME_PROVENANCE,
-                                    "source_provenance", units="unknown"))
+                                    "source_provenance", units="unknown",
+                                    metadata={"intent": bundle.intent.value, "source": "IHME"}))
     if includes_places(bundle.context) and bundle.intent == AnalysisIntent.TREND_COMPARISON:
-        claims.append(EvidenceClaim("source.places_history", PLACES_HISTORY, "source_provenance"))
+        claims.append(EvidenceClaim("source.places_history", PLACES_HISTORY, "source_provenance",
+                                    metadata={"intent": bundle.intent.value, "source": "PLACES"}))
     return claims

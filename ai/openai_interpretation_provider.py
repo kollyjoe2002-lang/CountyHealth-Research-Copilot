@@ -257,6 +257,23 @@ Rules:
 11. IHME risk attribution, rate-unit denominator/scale and source release
     identity are unverified. Do not supply or infer them. Refer to the
     source-reported YLL rate, not an all-disease or risk-specific measure.
+For demographic_disparity (including PLACES_IHME), use an extractive narrative:
+- Copy complete relevant claim sentences verbatim, without paraphrasing group
+  labels, changing measurement units, reversing the signed gap, or inferring
+  a population-level yes/no answer from county counts.
+- For the direct answer select the disparity context and a substantive disparity
+  finding (direction counts or median signed gap); copy their text and cite both.
+  For PLACES_IHME, use disparity.ihme_direction_counts or
+  disparity.ihme_median_gap; include disparity.places_prevalence_context in
+  the direct answer or interpretation when supplied. Keep prevalence distinct
+  from IHME disparity.
+- For the interpretation select another substantive, non-repeating claim and
+  copy its full text exactly with its own claim ID. Cite the source provenance
+  claim if discussing unknown units/attribution. Preserve all limitations exactly.
+- A claim about counties with complete or matched evidence is about those
+  counties, not people, individual risk, or all counties in the country.
+All output remains subject to structural, deterministic and independent model
+entailment validation; unsupported content must never be returned as fact.
 12. PLACES history consists of separate modeled observations. State values
     with their measurement years; never infer direction, change magnitude,
     improvement, worsening or temporal trend from these observations.

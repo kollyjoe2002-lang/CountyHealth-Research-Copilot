@@ -4,6 +4,8 @@ from ai.runtime_integrity import make_openai_client, record_event
 
 import json
 
+from ai.constraint_contract import bare_profile_place_mention, normalize_direction
+
 from ai.multidimensional_request import MULTIDIMENSIONAL_SCHEMA, decode_multidimensional, normalize_multidimensional
 
 from ai.models import (
@@ -275,6 +277,17 @@ Extract what the user actually said. Do not invent a county,
 cause, year, demographic group, direction, geographic scope,
 or evidence domain that was not expressed or strongly implied.
 
+For a bare place in a profile question (for example, "What about Milwaukee?"),
+retain the literal place mention in county_name even if a city/county or state
+clarification is needed. Do not invent a state or a county suffix. Ask for
+clarification if ambiguous; never discard the location just because it is unresolved.
+
+For descriptive demographic comparisons, use direction = "higher" or "lower"
+for questions such as "are ... more affected than ..." or "less affected than ...";
+use "compare" or "difference" for an unordered comparison. These refer only to
+the requested descriptive comparison, not causation, significance or individual
+risk. Do not invent filters, directional selections, or ranking subsets.
+
 If the question is understandable but important information
 is genuinely missing, set needs_clarification to true and
 provide one short clarification question.
@@ -472,7 +485,7 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
                 demographic_groups=list(
                     parsed["demographic_groups"]
                 ),
-                direction=parsed["direction"],
+                direction=normalize_direction(intent, parsed["direction"]),
                 geographic_scope=(
                     parsed["geographic_scope"]
                 ),
@@ -487,6 +500,16 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
                 ),
                 explanation=parsed["explanation"],
             )
+
+            # A model-classified profile can retain a literal unresolved place
+            # mention, but this fallback must never resolve a city to a county.
+            mention = bare_profile_place_mention(question.raw_text)
+            if (mention and request.intent is AnalysisIntent.COUNTY_PROFILE
+                    and not request.cause_name
+                    and not request.geographic_scope and request.multidimensional is None):
+                request.county_name = mention
+                request.needs_clarification = True
+                request.clarification_question = "Which county and state do you mean?"
 
             clarification = (
                 request.clarification_question or ""

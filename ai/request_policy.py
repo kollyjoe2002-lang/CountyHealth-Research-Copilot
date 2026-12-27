@@ -339,6 +339,16 @@ def apply_request_policy(
         except ConstraintViolation as exc:
             return _reject(request, str(exc), exc.reason)
 
+    # A literal unresolved place preserved by the parser is not a verified
+    # county. This applies even in non-conversational invocation.
+    from ai.constraint_contract import bare_profile_place_mention
+    if (request.intent is AnalysisIntent.COUNTY_PROFILE
+            and bare_profile_place_mention(request.question.raw_text)):
+        return RequestPolicyResult(request, RequestPolicyDecision.CLARIFY,
+            "The named place requires county clarification.",
+            clarification_question="Which county and state do you mean?",
+            failure_reason=R.AMBIGUOUS_COUNTY)
+
     assumptions: list[str] = []
 
     # ------------------------------------------------------------

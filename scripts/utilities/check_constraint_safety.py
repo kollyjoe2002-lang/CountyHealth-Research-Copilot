@@ -85,6 +85,36 @@ class ConstraintSafety(unittest.TestCase):
                 self.assertEqual(result.decision, D.REJECT)
                 self.assertEqual(result.failure_reason, reason)
 
+    def test_race_label_is_not_a_state_scope(self):
+        text = "Compare stroke between Non-Latino American Indian or Alaska Native and Non-Latino White residents"
+        req = request(text, I.DEMOGRAPHIC_DISPARITY, county_name=None,
+                      demographic_dimension="Race / ethnicity",
+                      demographic_groups=["Non-Latino American Indian or Alaska Native", "Non-Latino White"])
+        self.assertIs(apply_request_policy(req).decision, D.EXECUTE)
+        for raw in (text + " in Alaska", text + " in Wisconsin",
+                    text.replace("Alaska Native and", "Alaska Native counties and")):
+            result = apply_request_policy(replace(req, question=ResearchQuestion(raw)))
+            self.assertIs(result.failure_reason, R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+        self.assertIs(apply_request_policy(replace(req, geographic_scope="Alaska")).failure_reason,
+                      R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED)
+
+    def test_descriptive_direction_only(self):
+        req = request("Are Black people more affected by diabetes than White people?",
+                      I.DEMOGRAPHIC_DISPARITY, county_name=None, cause_name="diabetes",
+                      demographic_dimension="Race / ethnicity", demographic_groups=["Black", "White"])
+        for direction in ("higher", "more_affected", "less affected", "higher burden"):
+            self.assertIs(apply_request_policy(replace(req, direction=direction)).decision, D.EXECUTE)
+        for direction in ("top 5", "statistical significance", "unknown"):
+            self.assertIs(apply_request_policy(replace(req, direction=direction)).failure_reason,
+                          R.UNCONSUMED_REQUEST_CONSTRAINT)
+
+    def test_bare_place_cannot_execute_on_model_guess(self):
+        req = request("What about Milwaukee?", I.COUNTY_PROFILE, cause_name=None,
+                      county_name="Milwaukee County", needs_clarification=False)
+        self.assertIs(apply_request_policy(req).decision, D.CLARIFY)
+        self.assertIs(apply_request_policy(replace(req, question=ResearchQuestion("What about Milwaukee County?"))).decision,
+                      D.EXECUTE)
+
     def test_existing_places_rejection(self):
         result = apply_request_policy(request("CDC PLACES stroke among women", evidence_domain="PLACES",
                     demographic_dimension="Sex", demographic_groups=["Women"]))
