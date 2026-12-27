@@ -3,13 +3,17 @@ from __future__ import annotations
 from ai.runtime_integrity import make_openai_client, record_event
 
 import json
+import re
 
 from ai.constraint_contract import (
     DIRECTION_SCHEMA_VALUES, bare_profile_place_mention,
     direction_schema_instructions, normalize_direction,
 )
 
-from ai.multidimensional_request import MULTIDIMENSIONAL_SCHEMA, decode_multidimensional, normalize_multidimensional
+from ai.multidimensional_request import (
+    MULTIDIMENSIONAL_SCHEMA, AMBIGUOUS_AGE, SEX_WORDS, RACE_WORDS, RURAL_WORDS,
+    decode_multidimensional, normalize_multidimensional,
+)
 
 from ai.models import (
     AnalysisIntent,
@@ -21,6 +25,71 @@ try:
     from openai import OpenAI
 except ModuleNotFoundError:  # pragma: no cover
     OpenAI = None
+
+
+# Recover only a literal, exclusive, two-age-band comparison. No catalog
+# values, subgroup defaults, or unsupported dimensions are inferred here.
+_AGE_BAND = r"(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})"
+_EXPLICIT_AGE_PAIR = re.compile(
+    rf"\bbetween\s+ages?\s+{_AGE_BAND}\s+and\s+(?:ages?\s+)?{_AGE_BAND}\b",
+    re.I,
+)
+
+
+def _canonical_age_group(label):
+    match = re.fullmatch(rf"(?:ages?\s+)?{_AGE_BAND}", label.strip(), re.I)
+    if match:
+        low, high = map(int, match.groups())
+        if 0 <= low < high <= 120:
+            return f"{low}-{high}"
+    return label
+
+
+def _normalize_age_comparison(request):
+    if request.intent is not AnalysisIntent.DEMOGRAPHIC_DISPARITY:
+        return
+    if request.demographic_dimension == "Age group" and request.multidimensional is None:
+        request.demographic_groups = [
+            _canonical_age_group(label) for label in request.demographic_groups
+        ]
+    raw = request.question.raw_text
+    pair = _EXPLICIT_AGE_PAIR.search(raw)
+    if (
+        not pair or request.needs_clarification
+        or request.evidence_domain not in {None, "IHME", "PLACES_IHME"}
+        or re.search(SEX_WORDS + "|" + RACE_WORDS + "|" + RURAL_WORDS, raw, re.I)
+        or re.search(AMBIGUOUS_AGE, raw, re.I)
+        or re.search(r"\b(?:not|except|exclude|excluding|rather than|instead)\b", raw, re.I)
+        or len(re.findall(_AGE_BAND, raw, re.I)) != 2
+        or re.search(r"\b(?:age[ds]?|under|over)\s+\d+\b|\d{1,3}\s*\+",
+                     raw[:pair.start()] + " " + raw[pair.end():], re.I)
+    ):
+        return
+    a, b, c, d = map(int, pair.groups())
+    if not (0 <= a < b <= 120 and 0 <= c < d <= 120 and (b < c or d < a)):
+        return
+    groups = [f"{a}-{b}", f"{c}-{d}"]
+    # Never overwrite even a partial or competing legacy representation.
+    if request.demographic_dimension is not None or request.demographic_groups:
+        return
+    md = request.multidimensional
+    if md is not None:
+        # Collapse only the exact same age-only comparison with no other
+        # constraints. Keep any state, rurality, fixed filter, or mismatch.
+        if (md.operation != "compare_groups" or md.comparison_dimension != "age"
+                or any(getattr(md, field) is not None for field in (
+                    "fixed_sex", "fixed_age", "fixed_race_ethnicity",
+                    "rurality_grouping", "rurality_filter", "state_name"))
+                or md.group_a is None or md.group_b is None):
+            return
+        for population, label in zip((md.group_a, md.group_b), groups):
+            if (population.age is None or _canonical_age_group(population.age) != label
+                    or any(getattr(population, field) is not None
+                           for field in ("sex", "race_ethnicity", "rurality"))):
+                return
+        request.multidimensional = None
+    request.demographic_dimension = "Age group"
+    request.demographic_groups = groups
 
 
 class SemanticParserError(RuntimeError):
@@ -344,6 +413,14 @@ Race / ethnicity
 Sex
 Age group
 
+For a single age disparity, use demographic_dimension="Age group" and
+exactly two demographic_groups in the form ["60-64", "80-84"] for the
+literal age ranges the researcher named. Comparing sources does not add a
+population dimension. For cross-source disparity, the groups describe
+the IHME YLL comparison, not subgroup PLACES prevalence; cause_name
+should identify the requested IHME cause, not a combined source label.
+Use multidimensional=null unless independent population constraints exist.
+
 Use geographic_scope only for a geographic scope that is
 analytically broader than a specifically named county, such
 as a state, region, or national scope.
@@ -513,6 +590,8 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
                 ),
                 explanation=parsed["explanation"],
             )
+
+            _normalize_age_comparison(request)
 
             # A model-classified profile can retain a literal unresolved place
             # mention, but this fallback must never resolve a city to a county.

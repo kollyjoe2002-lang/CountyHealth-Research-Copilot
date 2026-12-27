@@ -23,6 +23,8 @@ class SemanticCase:
     expected_end_year: int | None = None
     expect_county: bool = False
     expect_cause: bool = False
+    expected_groups: tuple[str, ...] | None = None
+    expect_executable: bool = False
 
 
 CASES = [
@@ -113,6 +115,7 @@ CASES = [
         "How different is diabetes between ages 60 to 64 and 80 to 84?",
         AnalysisIntent.DEMOGRAPHIC_DISPARITY,
         expected_dimension="Age group",
+        expected_groups=("60-64", "80-84"),
         expect_cause=True,
     ),
     SemanticCase(
@@ -231,6 +234,8 @@ CASES = [
         ),
         AnalysisIntent.DEMOGRAPHIC_DISPARITY,
         expected_dimension="Age group",
+        expected_groups=("60-64", "80-84"),
+        expect_executable=True,
         expected_evidence_domain="PLACES_IHME",
         expected_year=2019,
         expect_cause=True,
@@ -274,6 +279,20 @@ def main() -> None:
                 "received "
                 f"{result.demographic_dimension!r}"
             )
+
+        if case.expected_groups is not None:
+            if tuple(result.demographic_groups) != case.expected_groups:
+                errors.append(
+                    f"groups expected {case.expected_groups!r}, "
+                    f"received {result.demographic_groups!r}"
+                )
+            if result.multidimensional is not None:
+                errors.append("single age comparison has competing multidimensional encoding")
+
+        if case.expect_executable:
+            from ai.request_policy import apply_request_policy
+            if result.needs_clarification or apply_request_policy(result).decision.value != "execute":
+                errors.append("complete explicit comparison did not receive executable policy")
 
         if (
             case.expect_county
@@ -366,6 +385,8 @@ def main() -> None:
             "Groups:",
             result.demographic_groups,
         )
+        print("Multidimensional:", result.multidimensional)
+        print("Needs clarification:", result.needs_clarification)
         print(
             "Evidence domain:",
             result.evidence_domain,

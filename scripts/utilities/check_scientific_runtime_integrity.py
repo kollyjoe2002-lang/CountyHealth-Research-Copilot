@@ -280,6 +280,74 @@ class ScientificChecks(unittest.TestCase):
             self.assertIs(apply_request_policy(req).failure_reason, FailureReason.UNCONSUMED_REQUEST_CONSTRAINT)
             self.assertEqual(req.direction, label)
 
+    def test_explicit_age_comparison_normalization_and_fail_closed(self):
+        from ai.openai_semantic_parser import OpenAISemanticParser
+        from ai.request_policy import apply_request_policy
+        parser = OpenAISemanticParser.__new__(OpenAISemanticParser)
+        parser.model = "offline-fixture"
+        parser.client = Mock()
+        question = ("Compare CDC PLACES diabetes prevalence with the IHME type 2 "
+                    "diabetes YLL disparity between ages 60 to 64 and ages 80 to 84 "
+                    "across U.S. counties in 2019.")
+        data = dict(intent="demographic_disparity", confidence=0.96, county_name=None,
+                    cause_name="type 2 diabetes", year=2019, start_year=None, end_year=None,
+                    demographic_dimension=None, demographic_groups=[], direction="compare",
+                    geographic_scope=None, evidence_domain="PLACES_IHME", needs_clarification=False,
+                    clarification_question=None, explanation="", multidimensional=None)
+        def parse(text=question, **changes):
+            parser.client.responses.create.return_value = SimpleNamespace(
+                output_text=json.dumps(dict(data, **changes)), model="offline-fixture")
+            return parser.parse(ResearchQuestion(text))
+        def population(age):
+            return dict(sex=None, age=age, race_ethnicity=None, rurality=None)
+        md = dict(fixed_sex=None, fixed_age=None, fixed_race_ethnicity=None,
+                  comparison_dimension="age", group_a=population("60 to 64"),
+                  group_b=population("80-84"), rurality_grouping=None, rurality_filter=None,
+                  state_name=None, operation="compare_groups")
+        # The observed omission, literal aliases, and exact alternate encoding.
+        for changes in ({}, {"demographic_dimension": "Age group",
+                              "demographic_groups": ["60 to 64", "80 to 84"]},
+                        {"multidimensional": md}):
+            req = parse(**changes)
+            self.assertEqual(req.demographic_dimension, "Age group")
+            self.assertEqual(req.demographic_groups, ["60-64", "80-84"])
+            self.assertIsNone(req.multidimensional)
+            self.assertEqual(req.evidence_domain, "PLACES_IHME")
+            self.assertEqual(req.cause_name, "type 2 diabetes")
+            self.assertEqual(req.year, 2019)
+            self.assertEqual(apply_request_policy(req).decision.value, "execute")
+        # Generalization beyond the qualification question.
+        req = parse("Compare IHME stroke between ages 35-39 and 55 to 59 in 2019.",
+                    cause_name="stroke", evidence_domain="IHME")
+        self.assertEqual(req.demographic_groups, ["35-39", "55-59"])
+        self.assertEqual(apply_request_policy(req).decision.value, "execute")
+        # A partial, contradictory or genuinely multidimensional extraction must
+        # not be overwritten. An explicit clarification must remain unresolved.
+        for changes in (
+                {"demographic_dimension": "Age group", "demographic_groups": ["60-64"]},
+                {"demographic_dimension": "Age group", "demographic_groups": ["65-69", "80-84"]},
+                {"multidimensional": dict(md, fixed_sex="Female")},
+                {"multidimensional": dict(md, state_name="Wisconsin")},
+                {"multidimensional": dict(md, group_a=population("65-69"))},
+                {"needs_clarification": True, "clarification_question": "Clarify the comparison."},
+                {"evidence_domain": "PLACES"}):
+            req = parse(**changes)
+            self.assertNotEqual(apply_request_policy(req).decision.value, "execute")
+        for text in (
+                question.replace("between ages", "among women between ages"),
+                question.replace("between ages", "among women between ages").replace(" to ", " — "),
+                question.replace("between ages", "among Black residents between ages"),
+                question.replace("across U.S. counties", "across rural counties"),
+                question.replace("across U.S. counties", "and ages 90-94 across U.S. counties"),
+                question.replace("between ages", "not between ages"),
+                question.replace("80 to 84", "60 to 64"),
+                question.replace("80 to 84", "62 to 66"),
+                question.replace("80 to 84", "84 to 80")):
+            req = parse(text)
+            self.assertIsNone(req.demographic_dimension)
+            self.assertEqual(req.demographic_groups, [])
+            self.assertNotEqual(apply_request_policy(req).decision.value, "execute")
+
     def test_disparity_provider_stays_subject_to_independent_entailment(self):
         from ai.models import InterpretationInput, EvidenceClaim, EntailmentJudgment, EntailmentLabel
         from ai.openai_interpretation_provider import OpenAIInterpretationProvider
