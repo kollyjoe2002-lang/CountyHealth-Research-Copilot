@@ -18,7 +18,7 @@ sys.path.insert(0,str(ROOT))
 from scripts.utilities.qualification_contract import candidate_identity,runtime_identity,source_fingerprint
 from scripts.utilities.v1_4_lineage_audit import run_case_matrix,source_reference
 
-APPROVED_PACKET4="e530c646bcc5c9daf6fed237da6f28054b56cf92"
+APPROVED_PACKET5="e61188734ce57be5bfb193ea55657457c21ec883"
 PRODUCTION=Path("/home/ssm-user/CountyHealth-Research-Copilot/database/countyhealth.duckdb")
 
 
@@ -62,9 +62,9 @@ def main():
                 raise ValueError("Exact lowercase SHA256 required")
         identity=candidate_identity(ROOT,args.candidate_sha)
         runtime=runtime_identity(ROOT)
-        ancestry=subprocess.run(["git","merge-base","--is-ancestor",APPROVED_PACKET4,args.candidate_sha],cwd=ROOT,capture_output=True).returncode==0
+        ancestry=subprocess.run(["git","merge-base","--is-ancestor",APPROVED_PACKET5,args.candidate_sha],cwd=ROOT,capture_output=True).returncode==0
         if identity["status"]!="PASS" or runtime["status"]!="PASS" or not ancestry:
-            raise ValueError("Candidate, approved Packet 4 ancestry or pinned runtime is unverified")
+            raise ValueError("Candidate, approved Packet 5 ancestry or pinned runtime is unverified")
         before={"warehouse":source_fingerprint(w),"reference":source_fingerprint(r)}
         if before["warehouse"]["sha256"]!=args.warehouse_sha256 or before["reference"]["sha256"]!=args.source_reference_sha256:
             raise ValueError("Explicit input digest mismatch")
@@ -102,10 +102,11 @@ def main():
     result["case_counts"]=counts
     observations_ok=(result.get("sample_concordance") or {}).get("status")=="PASS" and counts=={"PASS":13,"FAIL":0}
     result["sample_audit_passed"]=bool(observations_ok and result["inputs_unchanged"] and result["candidate_unchanged"] and "execution_error_class" not in result)
-    result["classification"]="SAMPLED NUMERICAL CONCORDANCE PASSED; NOT RELEASE QUALIFIED" if result["sample_audit_passed"] else "SCIENTIFIC SAMPLE AUDIT FAILED; NOT RELEASE QUALIFIED"
+    result["classification"]="SAMPLED NUMERICAL AND MISSINGNESS CONCORDANCE PASSED; NOT RELEASE QUALIFIED" if result["sample_audit_passed"] else "SCIENTIFIC SAMPLE AUDIT FAILED; NOT RELEASE QUALIFIED"
     with o.open("x",encoding="utf-8") as stream:
         json.dump(result,stream,indent=2,allow_nan=False)
     print(result["classification"])
+    print("Source concordance:",result["sample_concordance"])
     print("Sample case counts:",counts)
     return 0 if result["sample_audit_passed"] else 1
 

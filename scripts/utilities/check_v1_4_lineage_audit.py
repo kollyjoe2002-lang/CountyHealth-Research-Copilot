@@ -13,9 +13,10 @@ sys.path.insert(0,str(ROOT))
 import pandas as pd
 from scripts.utilities.v1_4_source_samples import (
     SPECS,LOCATIONS,VERSION,dataset,filename,extract_file,SampleError,location,
+    MISSING_SPEC,MISSING_LOCATION,NUMERICAL,MISSING,EXPECTED_COUNTS,source_values,expected_state,
 )
 from scripts.utilities.v1_4_lineage_audit import (
-    AuditError,RouteAudit,index,equal,require_exact,rank_expected,source_partition,check_triple,source_reference,
+    AuditError,RouteAudit,index,equal,require_exact,rank_expected,source_partition,check_triple,source_reference,compare_reference_values,exact_source_rows,
 )
 from scripts.utilities.run_v1_4_scientific_qualification import validate_paths, connect_isolated
 
@@ -63,6 +64,64 @@ class PureChecks(unittest.TestCase):
                 self.fixture(p,**kwargs)
                 with self.assertRaises(SampleError): extract_file(p,SPECS[1])
 
+    def test_missing_source_only_at_reviewed_exact_cell(self):
+        blank=dict(val="", lower="", upper="")
+        self.assertEqual(source_values(blank,MISSING_SPEC,MISSING_LOCATION),(MISSING,[None]*3))
+        for spec,key in ((SPECS[1],MISSING_LOCATION),(MISSING_SPEC,"55079")):
+            with self.assertRaises(SampleError): source_values(blank,spec,key)
+
+    def test_missing_csv_cell_rejects_partial_malformed_or_changed(self):
+        for values in (("","",None),("","0",""),(" ","",""),("NaN","NaN","NaN"),("1","0","2"),("bad","","")):
+            with self.subTest(values=values), self.assertRaises(SampleError):
+                source_values(dict(zip(("val","lower","upper"),values)),MISSING_SPEC,MISSING_LOCATION)
+        for values in (("1","","2"),("bad","0","2"),("NaN","0","2"),("1","2","0")):
+            with self.subTest(values=values), self.assertRaises(SampleError):
+                source_values(dict(zip(("val","lower","upper"),values)),SPECS[1],"USA")
+
+    def test_extractor_preserves_entire_missing_observation(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/filename(MISSING_SPEC)
+            self.fixture(p)
+            with p.open(newline="") as f:
+                rows=list(csv.DictReader(f))
+            for row,key in zip(rows,LOCATIONS,strict=True):
+                row.update(cause_id=587,cause_name="Diabetes mellitus",race_name="Non-Latino, Black",race_id=2)
+                if key==MISSING_LOCATION: row.update(val="",lower="",upper="")
+            with p.open("w",newline="") as f:
+                writer=csv.DictWriter(f,fieldnames=list(rows[0]))
+                writer.writeheader();writer.writerows(rows)
+            refs=extract_file(p,MISSING_SPEC)["records"]
+            self.assertEqual(refs[2]["sample_location"],MISSING_LOCATION)
+            self.assertEqual(refs[2]["observation_state"],MISSING)
+            self.assertEqual(refs[2]["value"],[None]*3)
+            self.assertTrue(all(r["observation_state"]==NUMERICAL for i,r in enumerate(refs) if i!=2))
+
+    def test_missing_warehouse_rejects_zero_nan_partial_and_missing_column(self):
+        ref=dict(sample_location=MISSING_LOCATION,observation_state=MISSING,value=[None]*3)
+        self.assertEqual(compare_reference_values(dict(val=None,lower=None,upper=None),ref,MISSING_SPEC),MISSING)
+        for raw in (dict(val=0,lower=0,upper=0),dict(val=None,lower=None,upper=0),
+                    dict(val=float("nan"),lower=None,upper=None),dict(val=None,lower=None)):
+            with self.subTest(raw=raw),self.assertRaises(AuditError):
+                compare_reference_values(raw,ref,MISSING_SPEC)
+
+    def test_ref_schema_rejects_reclassification_and_non_numeric_values(self):
+        raw=dict(val=10,lower=9,upper=11)
+        for state,values in ((MISSING,[None]*3),(NUMERICAL,[True,0,1]),
+                             (NUMERICAL,["10",9,11]),(NUMERICAL,[10,9]),(NUMERICAL,[10,9,float("nan")])):
+            ref=dict(sample_location="USA",observation_state=state,value=values)
+            with self.subTest(ref=ref),self.assertRaises(AuditError):
+                compare_reference_values(raw,ref,SPECS[1])
+        ref=dict(sample_location="USA",observation_state=NUMERICAL,value=[10,9,11])
+        with self.assertRaises(AuditError):
+            compare_reference_values(dict(val=None,lower=None,upper=None),ref,SPECS[1])
+        with self.assertRaises(AuditError):
+            compare_reference_values(raw,dict(ref,sample_location=MISSING_LOCATION),MISSING_SPEC)
+
+    def test_missing_source_not_a_renderable_numeric_result(self):
+        for presented in ({"yll_rate":0,"lower":0,"upper":0},{"yll_rate":None,"lower":None,"upper":None}):
+            with self.assertRaises(AuditError):
+                check_triple(presented,dict(val=None,lower=None,upper=None))
+
     def test_scope_detects_missing_and_extra(self):
         for rows in ({("a",):1},{("b",):1,("a",):2}):
             with self.assertRaises(AuditError): require_exact(rows,{("b",):1},"case")
@@ -101,19 +160,42 @@ class PureChecks(unittest.TestCase):
                          age_group_id=38 if age.startswith("20") else 17,age_name=age,year=year,
                          measure_id=mid,measure_name="synthetic measure",metric_id=metric,metric_name="synthetic metric",
                          cause_id=cause,cause_name=None if cause is None else "synthetic cause",subtype=subtype,
-                         source_file=name,dataset=dataset(spec),sample_location=key,value=[10.,9.,11.])
+                         source_file=name,dataset=dataset(spec),sample_location=key,
+                         observation_state=expected_state(spec,key),
+                         value=[None]*3 if expected_state(spec,key)==MISSING else [10.,9.,11.])
                 refs.append(rec)
-                raw.append({**rec,"metric":subtype,"val":10.,"lower":9.,"upper":11.})
+                raw.append({**rec,"metric":subtype,**dict(zip(("val","lower","upper"),rec["value"]))})
             samples.append(dict(source_file=name,sha256="a"*64,bytes=100,records=refs))
             raw_by_file[name]=raw
-        report=dict(sample_version=VERSION,status="EXTRACTED",records=48,inventory=inventory,samples=samples)
+        report=dict(sample_version=VERSION,status="EXTRACTED",records=48,inventory=inventory,samples=samples,**EXPECTED_COUNTS)
         def rows(conn,sql,params=()):
             if "ihme.import_log" in sql:
                 return [dict(file_name=name,file_size_bytes=100) for name in raw_by_file]
             return raw_by_file[params[0]]
         with patch("scripts.utilities.v1_4_lineage_audit.records",side_effect=rows), patch(
+                "scripts.utilities.v1_4_lineage_audit.exact_source_rows",side_effect=rows), patch(
                 "scripts.utilities.v1_4_lineage_audit.assess_inventory",return_value=SimpleNamespace(matches_packet1=True)):
-            self.assertEqual(source_reference(None,report)["records"],48)
+            result=source_reference(None,report)
+            self.assertEqual(result["records"],48)
+            for k,v in EXPECTED_COUNTS.items(): self.assertEqual(result[k],v)
+            self.assertFalse(result["missing_observations"][0]["numerical_estimate_available"])
+            missing_raw=raw_by_file[filename(MISSING_SPEC)][2]
+            missing_raw["val"]=0
+            with self.assertRaises(AuditError): source_reference(None,report)
+            missing_raw["val"]=None
+            rows_for_missing=raw_by_file[filename(MISSING_SPEC)]
+            removed=rows_for_missing.pop(2)
+            with self.assertRaises(AuditError): source_reference(None,report)
+            rows_for_missing.insert(2,removed)
+            rows_for_missing.append(removed.copy())
+            with self.assertRaises(AuditError): source_reference(None,report)
+            rows_for_missing.pop()
+            report["missing_records"]=0
+            with self.assertRaises(AuditError): source_reference(None,report)
+            report["missing_records"]=1
+            report["sample_version"]="1.4-packet5-sample-v1"
+            with self.assertRaises(AuditError): source_reference(None,report)
+            report["sample_version"]=VERSION
             report["samples"][0]["records"][0]["value"][0]=999
             with self.assertRaises(AuditError): source_reference(None,report)
 
@@ -189,6 +271,22 @@ class DuckDBChecks(unittest.TestCase):
             p=patch.object(data_access,n,getattr(data_access,n).__wrapped__)
             p.start(); self.addCleanup(p.stop)
         self.audit=RouteAudit(self.db,data_access)
+
+    def test_exact_source_rows_distinguish_real_sql_null_from_nan(self):
+        ref=dict(sample_location=MISSING_LOCATION,observation_state=MISSING,value=[None]*3)
+        raw=exact_source_rows(self.db,"SELECT NULL::DOUBLE AS val, NULL::DOUBLE AS lower, NULL::DOUBLE AS upper",())[0]
+        self.assertEqual(compare_reference_values(raw,ref,MISSING_SPEC),MISSING)
+        raw=exact_source_rows(self.db,"SELECT 'NaN'::DOUBLE AS val, NULL::DOUBLE AS lower, NULL::DOUBLE AS upper",())[0]
+        with self.assertRaises(AuditError): compare_reference_values(raw,ref,MISSING_SPEC)
+
+    def test_actual_ranking_excludes_missing_row_and_rejects_false_zero(self):
+        self.db.execute("UPDATE ihme.burden SET val=NULL,lower=NULL,upper=NULL WHERE fips='56001' AND sex_id=3")
+        self.db.execute("DELETE FROM analytics.vw_current_county_cause_rankings WHERE fips='56001'")
+        self.db.execute("UPDATE analytics.vw_current_county_cause_rankings SET counties_with_estimate=2")
+        self.audit.ranking(493,2019)
+        self.db.execute("""INSERT INTO analytics.vw_current_county_cause_rankings VALUES
+            ('56001','56001',493,'Ischemic heart disease',2019,0,0,0,3,3,3,0)""")
+        with self.assertRaises(AuditError): self.audit.ranking(493,2019)
 
     def test_actual_snapshot_and_trend(self):
         self.audit.snapshot("55079",493,2019)

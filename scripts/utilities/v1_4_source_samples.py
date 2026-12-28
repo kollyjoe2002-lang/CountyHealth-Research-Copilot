@@ -35,7 +35,17 @@ SPECS = (
     ("OBESITY", 2019, "BOTH", "Total", "20 plus, age standardized", 5, 3, None, "obesity"),
     ("OVERWEIGHT", 2019, "BOTH", "Total", "20 plus, age standardized", 5, 3, None, "overweight"),
 )
-VERSION = "1.4-packet5-sample-v1"
+VERSION = "1.4-packet5-sample-v2"
+# Operator-reviewed original CSV record (line 300144), independently
+# confirmed as three SQL NULLs in the isolated warehouse. No other cell
+# is authorized to lack numerical values.
+MISSING_SPEC = SPECS[4]
+MISSING_LOCATION = "56001"
+NUMERICAL = "numerical"
+MISSING = "missing_observation"
+EXPECTED_COUNTS = {"numerical_records": 47, "missing_records": 1,
+                   "numeric_values": 141, "missing_values": 3}
+
 
 
 class SampleError(ValueError):
@@ -74,10 +84,45 @@ def location(row):
 
 
 def triple(row):
-    vals = tuple(float(row[k]) for k in ("val", "lower", "upper"))
+    try:
+        vals = tuple(float(row[k]) for k in ("val", "lower", "upper"))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise SampleError("Malformed numerical triple") from exc
     if not all(isfinite(v) for v in vals) or not 0 <= vals[1] <= vals[0] <= vals[2]:
         raise SampleError("Invalid estimate or uncertainty bounds")
     return vals
+
+
+def expected_state(spec, key):
+    return MISSING if spec == MISSING_SPEC and key == MISSING_LOCATION else NUMERICAL
+
+
+def validate_reference_values(spec, key, state, values):
+    """Validate the versioned reference, including the exact missing cell."""
+    if state != expected_state(spec, key) or not isinstance(values, list) or len(values) != 3:
+        raise SampleError("Unexpected sample state or value shape")
+    if state == MISSING:
+        if any(v is not None for v in values):
+            raise SampleError("Missing observation must contain exactly three nulls")
+    else:
+        if any(type(v) not in (int, float) for v in values):
+            raise SampleError("Numerical reference requires three numbers")
+        triple(dict(zip(("val", "lower", "upper"), values, strict=True)))
+
+
+def source_values(row, spec, key):
+    fields = ("val", "lower", "upper")
+    state = expected_state(spec, key)
+    # Do not treat malformed/truncated rows, whitespace, NaN or partial
+    # intervals as missing. Only explicit empty CSV fields are authorized.
+    if state == MISSING:
+        if not all(row.get(k) == "" for k in fields):
+            raise SampleError("Reviewed missing observation has changed")
+        values = [None, None, None]
+    else:
+        values = list(triple(row))
+    validate_reference_values(spec, key, state, values)
+    return state, values
 
 
 def matches(row, spec):
@@ -108,9 +153,13 @@ def extract_file(path, spec):
             record = {k: row[k] for k in fields}
             for k in ("location_id", "sex_id", "race_id", "age_group_id", "year", "measure_id", "metric_id"):
                 record[k] = integer(record[k])
+            try:
+                state, values = source_values(row, spec, key)
+            except SampleError as exc:
+                raise SampleError(f"{path.name} line {reader.line_num} {key}: {exc}") from exc
             record.update(fips=None if key == "USA" else key,
                           cause_id=spec[7], cause_name=row.get("cause_name"), subtype=spec[8],
-                          value=list(triple(row)), dataset=dataset(spec), source_file=path.name,
+                          value=values, observation_state=state, dataset=dataset(spec), source_file=path.name,
                           sample_location=key)
             results[key] = record
     if source_fingerprint(path) != before:
@@ -134,7 +183,13 @@ def extract(source):
     samples = [extract_file(files[filename(spec)], spec) for spec in SPECS]
     if assess_inventory((name, path.stat().st_size) for name, path in files.items()) != inventory:
         raise SampleError("Original inventory changed during extraction")
+    states = [r["observation_state"] for s in samples for r in s["records"]]
+    counts = {"numerical_records": states.count(NUMERICAL), "missing_records": states.count(MISSING),
+              "numeric_values": 3*states.count(NUMERICAL), "missing_values": 3*states.count(MISSING)}
+    if counts != EXPECTED_COUNTS:
+        raise SampleError("Unexpected reference observation counts")
     return {"sample_version": VERSION, "status": "EXTRACTED", "inventory": asdict(inventory),
+            **counts,
             "samples": samples, "records": len(SPECS)*len(LOCATIONS),
             "external_authenticity_certified": False}
 
@@ -152,6 +207,9 @@ def main():
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2, allow_nan=False)
     print(f"Extracted {result['records']} fixed source records; source authenticity not certified.")
+    print("Numerical records:", result["numerical_records"])
+    print("Missing observations:", result["missing_records"])
+    print("Missingness recorded; warehouse concordance not yet tested.")
     print("Reference SHA256:", source_fingerprint(args.output)["sha256"])
 
 

@@ -18,6 +18,7 @@ from ai.coverage_contract import partition_evidence
 from ai.provenance_registry import assess_inventory, EXPECTED_INVENTORY_COUNT, EXPECTED_INVENTORY_SHA256
 from scripts.utilities.v1_4_source_samples import (
     SPECS, LOCATIONS, VERSION, filename, dataset, matches, location, triple,
+    NUMERICAL, MISSING, EXPECTED_COUNTS, validate_reference_values, SampleError,
 )
 
 
@@ -137,6 +138,33 @@ def nonnull(rows):
     return [r for r in rows if numeric(r["val"]) is not None]
 
 
+def exact_source_rows(conn, sql, params):
+    # fetchdf converts SQL NULL to NaN for DOUBLE columns; fetchall retains
+    # Python None for actual SQL NULL, distinct from a stored IEEE NaN.
+    cursor = conn.execute(sql, list(params))
+    names = [col[0] for col in cursor.description]
+    return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+
+def compare_reference_values(row, ref, spec):
+    state = ref.get("observation_state")
+    try:
+        validate_reference_values(spec, ref["sample_location"], state, ref.get("value"))
+    except SampleError as exc:
+        raise AuditError(str(exc)) from exc
+    if state == MISSING:
+        need(all(k in row and row[k] is None for k in ("val","lower","upper")),
+             "Missingness mismatch: expected three SQL NULLs, not zero or NaN")
+    else:
+        try:
+            raw = triple(row)
+        except SampleError as exc:
+            raise AuditError("Invalid warehouse numeric reference") from exc
+        for a,b in zip(raw,ref["value"],strict=True):
+            equal(a,b,"independently extracted source triple")
+    return state
+
+
 def source_reference(conn, report):
     need(report.get("sample_version")==VERSION and report.get("status")=="EXTRACTED"
          and report.get("records")==len(SPECS)*len(LOCATIONS), "Reference sample contract mismatch")
@@ -149,7 +177,11 @@ def source_reference(conn, report):
     need(actual_inventory.matches_packet1, "Warehouse inventory does not match Packet 1")
     samples = index(report["samples"], ("source_file",))
     require_exact(samples, {(filename(spec),):None for spec in SPECS}, "predeclared sample files")
+    need(all(type(report.get(k)) is int and report[k]==v for k,v in EXPECTED_COUNTS.items()),
+         "Reference observation count contract mismatch")
     count = 0
+    numeric_count = 0
+    missing_cells = []
     for spec in SPECS:
         sample = samples[(filename(spec),)]
         need(re.fullmatch(r"[0-9a-f]{64}",sample["sha256"]) is not None and sample["bytes"]==sizes[filename(spec)] and sample["bytes"]>0,
@@ -163,7 +195,7 @@ def source_reference(conn, report):
         fields += ",metric" if d=="BMI" else ",cause_id,cause_name"
         first = expected[0]
         ids = [r["location_id"] for r in expected]
-        rows = records(conn, f"SELECT {fields} FROM {table} WHERE source_file=? AND location_id IN (?,?,?,?) AND sex_id=? AND race_id=? AND age_group_id=? AND year=? AND measure_id=? AND metric_id=?",
+        rows = exact_source_rows(conn, f"SELECT {fields} FROM {table} WHERE source_file=? AND location_id IN (?,?,?,?) AND sex_id=? AND race_id=? AND age_group_id=? AND year=? AND measure_id=? AND metric_id=?",
                        [filename(spec),*ids,*[first[k] for k in ("sex_id","race_id","age_group_id","year","measure_id","metric_id")]])
         actual = index(rows, ("location_id",))
         require_exact(actual, {(r["location_id"],):None for r in expected}, "raw source sample keys")
@@ -177,11 +209,21 @@ def source_reference(conn, report):
                 need(a == ref[k], f"Reference identity mismatch: {k}")
             if d!="BMI":
                 need(row["cause_id"]==ref["cause_id"] and row["cause_name"]==ref["cause_name"], "Reference cause mismatch")
-            for a,b in zip(triple(row),ref["value"],strict=True):
-                equal(a,b,"independently extracted source triple")
+            state = compare_reference_values(row, ref, spec)
+            if state == NUMERICAL:
+                numeric_count += 1
+            else:
+                missing_cells.append({"source_file": filename(spec), "sample_location": ref["sample_location"],
+                    "year": ref["year"], "race_name": ref["race_name"], "cause_name": ref["cause_name"],
+                    "observation_state": MISSING, "numerical_estimate_available": False,
+                    "missingness_concordance": "PASS"})
             source_partition(row,d)
             count += 1
-    return {"records":count,"numeric_values":count*3,"sample_coverage_only":True,
+    counts = {"numerical_records":numeric_count,"missing_records":len(missing_cells),
+              "numeric_values":numeric_count*3,"missing_values":len(missing_cells)*3}
+    need(counts == EXPECTED_COUNTS and count == len(SPECS)*len(LOCATIONS),
+         "Actual observation count mismatch")
+    return {"records":count,**counts,"missing_observations":missing_cells,"sample_coverage_only":True,
             "external_authenticity_certified":False}
 
 
