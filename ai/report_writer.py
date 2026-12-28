@@ -284,6 +284,13 @@ def _limitations(
             f"{group_b_name} as the reference denominator."
         )
 
+    if bundle.receipt is not None:
+        limitations.append(
+            "Scientific review is separate from execution verification. "
+            "Source lineage and coverage entries describe returned evidence only; "
+            "they do not certify completeness, measurement definitions or comparability."
+        )
+
     return limitations
 
 

@@ -130,6 +130,8 @@ def inspect_item(item):
         for source, col in (("places", "places_measure_id"), ("ihme", "ihme_cause_id")):
             observed[col] = str(p[col])
             observed[source+"_observed_years"] = ", ".join(map(str, sorted(df.loc[df[source+"_available"], "analysis_year"].unique())))
+    from ai.scientific_integration import review_observations
+    observed.update(review_observations(item))
     return tuple(sorted(observed.items()))
 
 

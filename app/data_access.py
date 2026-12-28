@@ -261,31 +261,47 @@ def get_county_cause_record(
     """
     Return one county-year-cause observation.
     """
+    # Read the original row alongside the materialized estimate.  The raw
+    # basis mirrors the warehouse summary definition; never match by value
+    # alone, and never collapse duplicate source rows with MAX/DISTINCT.
     return run_query(
         """
-        SELECT
-            location_id,
-            location_name,
-            fips,
-            year,
-            cause_id,
-            cause_name,
-            yll_rate,
-            lower,
-            upper,
-            county_cause_rank,
-            national_county_rank,
-            national_display_order,
-            counties_with_estimate,
-            burden_percentile
-
-        FROM analytics.vw_county_rankings_display
-
-        WHERE fips = ?
-          AND year = ?
-          AND cause_id = ?
+        WITH selected AS (
+            SELECT location_id, location_name, fips, year, cause_id,
+                   cause_name, yll_rate, lower, upper, county_cause_rank,
+                   national_county_rank, national_display_order,
+                   counties_with_estimate, burden_percentile
+            FROM analytics.vw_county_rankings_display
+            WHERE fips = ? AND year = ? AND cause_id = ?
+        ), raw AS (
+            SELECT *
+            FROM ihme.burden
+            WHERE fips = ? AND year = ? AND cause_id = ?
+              AND sex_name = 'Both' AND race_name = 'Total'
+              AND age_name = '20 plus, age standardized'
+              AND measure_name = 'YLLs (Years of Life Lost)'
+              AND metric_name = 'Rate'
+        )
+        SELECT s.*,
+               b.source_file AS scientific_source_file,
+               b.location_id AS scientific_location_id,
+               b.cause_name AS scientific_cause_name,
+               b.sex_name AS scientific_sex_name,
+               b.race_name AS scientific_race_name,
+               b.age_group_id AS scientific_age_group_id,
+               b.age_name AS scientific_age_name,
+               b.measure_id AS scientific_measure_id,
+               b.measure_name AS scientific_measure_name,
+               b.metric_id AS scientific_metric_id,
+               b.metric_name AS scientific_metric_name,
+               b.val AS scientific_value,
+               b.lower AS scientific_lower,
+               b.upper AS scientific_upper
+        FROM selected s
+        LEFT JOIN raw b ON b.location_id = s.location_id
+          AND b.fips = s.fips AND b.year = s.year AND b.cause_id = s.cause_id
         """,
-        [fips, year, cause_id],
+        [fips, year, cause_id, fips, year, cause_id],
     )
 
 
