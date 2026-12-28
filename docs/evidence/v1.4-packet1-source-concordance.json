@@ -1,0 +1,47 @@
+{
+  "baseline": "3d0476fb4bb3ef25e944fe685da868127c349a92",
+  "baseline_tree_reported": "63de36808c701f3f8e646872f941ded42ba0825d",
+  "evidence_origin": "Operator-provided Windows CSV and isolated AWS qualification terminal outputs; not independently rerun by developer.",
+  "study_doi": "10.1186/s12916-026-04795-y",
+  "source_catalog": "https://ghdx.healthdata.org/us-non-optimal-bmi-prevalence-ylls-2000-2019",
+  "inventory": {
+    "files": 4800,
+    "filename_size_sha256": "627feefdccc82ad87778fdb5cf58d72397bc96b2f76fc5e99437f533fa752bf6",
+    "windows_warehouse_match_reported": true,
+    "families": {"BURDEN": 2300, "PAF": 2320, "BMI": 180},
+    "filename_versions": {"BURDEN": "Y2026M03D18", "PAF": "Y2026M03D18", "BMI": "Y2026M01D06"},
+    "authenticates_file_contents": false
+  },
+  "coverage_findings": {
+    "expected_grid_assumption": "39 cause families x 20 years x 3 sex categories for each BURDEN/PAF; publication completeness not established",
+    "missing_combinations": {"BURDEN_CVD_STROKE_SUBHEM_BOTH": 20, "BURDEN_NEO_LEUKEMIA_II_ACUTE_BOTH": 20, "PAF_RESP_MALE": 20},
+    "zero_row_import_entries": {"BURDEN_NEO_BREAST": 20, "BURDEN_NEO_OVARIAN": 20, "BURDEN_NEO_UTERINE": 20, "PAF_NEO_BREAST": 20, "PAF_NEO_OVARIAN": 20, "PAF_NEO_UTERINE": 20},
+    "zero_row_original_samples": "2000 male file for each of the six dataset/cause pairs, 175 bytes each; zero source rows, reasons unverified",
+    "original_row_count_samples": [
+      {"family": "BURDEN_ALL_CAUSES", "year": 2000, "sex": "Both", "rows": 44089, "bytes": 7699996, "sha256": "3b8085e8a6c01faa867f3c8d813daa256d24508efc2d1a6ec65a0689394c0462"},
+      {"family": "BURDEN_ALL_CAUSES", "year": 2009, "sex": "Both", "rows": 57199, "bytes": 9936506, "sha256": "12879fb91aa661d47f9b962bef616c91e0514970a3a1840bb1bd9681a30b3423"},
+      {"family": "BURDEN_ALL_CAUSES", "year": 2019, "sex": "Both", "rows": 308160, "bytes": 52886624, "sha256": "e9d5ea0280b323b653202b72e741aa10df231431ade14c30fa059b7b59404b29"}
+    ]
+  },
+  "reference_scope": {"year": 2019, "sex_name": "Both", "race_name": "Total", "age_group_id": 38, "age_name": "20 plus, age standardized", "location_ids": [102, 3686], "locations": ["United States of America", "Milwaukee County (Wisconsin)"], "triple_order": ["value", "lower", "upper"]},
+  "reported_source_warehouse_concordance": {"pass_records": 18, "fail_records": 0, "numeric_values": 54, "relative_and_absolute_tolerance": 1e-12},
+  "samples": [
+    {"dataset": "BURDEN", "family": "BURDEN_CVD_IHD", "cause_id": 493, "cause_name": "Ischemic heart disease", "measure_id": 4, "measure_name": "YLLs (Years of Life Lost)", "metric_id": 3, "metric_name": "Rate", "subtype": null, "values": [[641.57142089815,308.575467712903,950.567386208338],[811.322641379812,388.090384178514,1197.8456444112]], "published_rounded_yll": [642,309,951]},
+    {"dataset": "BURDEN", "family": "BURDEN_DIABETES", "cause_id": 587, "cause_name": "Diabetes mellitus", "measure_id": 4, "measure_name": "YLLs (Years of Life Lost)", "metric_id": 3, "metric_name": "Rate", "subtype": null, "values": [[326.086497223959,169.660793858991,418.88015776484],[397.681763471715,221.697985552988,516.469906200479]], "published_rounded_yll": [326,170,419]},
+    {"dataset": "BURDEN", "family": "BURDEN_NEO_COLORECTAL", "cause_id": 441, "cause_name": "Colon and rectum cancer", "measure_id": 4, "measure_name": "YLLs (Years of Life Lost)", "metric_id": 3, "metric_name": "Rate", "subtype": null, "values": [[89.4354471454608,45.1985766520726,129.546355946499],[95.3074815797646,48.7883876854236,139.1176995578]], "published_rounded_yll": [89,45,130]},
+    {"dataset": "PAF", "family": "PAF_CVD_IHD", "cause_id": 493, "cause_name": "Ischemic heart disease", "measure_id": 4, "measure_name": "YLLs (Years of Life Lost)", "metric_id": 2, "metric_name": "Percent", "subtype": null, "values": [[0.229537908364477,0.109987456575159,0.339411515531112],[0.243627156848352,0.117809618891782,0.3586565650185]]},
+    {"dataset": "PAF", "family": "PAF_DIABETES", "cause_id": 587, "cause_name": "Diabetes mellitus", "measure_id": 4, "measure_name": "YLLs (Years of Life Lost)", "metric_id": 2, "metric_name": "Percent", "subtype": null, "values": [[0.60977116751275,0.318417639991075,0.785163784364611],[0.624913806843677,0.334731256896763,0.794836678768909]]},
+    {"dataset": "PAF", "family": "PAF_NEO_COLORECTAL", "cause_id": 441, "cause_name": "Colon and rectum cancer", "measure_id": 4, "measure_name": "YLLs (Years of Life Lost)", "metric_id": 2, "metric_name": "Percent", "subtype": null, "values": [[0.168433088434454,0.0852871028753397,0.243977504227441],[0.175170909779832,0.0891260755180876,0.253477571123646]]},
+    {"dataset": "BMI", "family": "MEAN_BMI", "cause_id": null, "cause_name": null, "measure_id": 19, "measure_name": "Continuous", "metric_id": 1, "metric_name": "Number", "subtype": "mean BMI", "values": [[29.4486060073463,29.4098265939625,29.4874183908419],[29.9830973644528,29.8458955567009,30.1275673511822]]},
+    {"dataset": "BMI", "family": "OBESITY", "cause_id": null, "cause_name": null, "measure_id": 5, "measure_name": "Prevalence", "metric_id": 3, "metric_name": "Rate", "subtype": "obesity", "values": [[0.402485114532549,0.399650460113319,0.406087115521882],[0.437765763180096,0.426377297035388,0.448295760144048]]},
+    {"dataset": "BMI", "family": "OVERWEIGHT", "cause_id": null, "cause_name": null, "measure_id": 5, "measure_name": "Prevalence", "metric_id": 3, "metric_name": "Rate", "subtype": "overweight", "values": [[0.716218219628424,0.714078644853662,0.718535884598714],[0.741572520814721,0.732433918843705,0.751474599755627]]}
+  ],
+  "limitations": [
+    "Not a full file-content hash or complete-record reconciliation.",
+    "Published YLL comparison is 3 point estimates and 6 bounds at reported precision; not a new external validation run.",
+    "PAF conversion provisional: e.g. colorectal national upper raw 0.243977504227441 converts to about 24.4%, reported interval upper 25% not reconciled.",
+    "BMI and prevalence definitions and all release-specific source metadata require original documentation.",
+    "Source-file gaps, partial files, geographic coverage and empty strata require Packet 3 review.",
+    "No CDC PLACES or USDA RUCC provenance promotion; no public analytical activation."
+  ]
+}

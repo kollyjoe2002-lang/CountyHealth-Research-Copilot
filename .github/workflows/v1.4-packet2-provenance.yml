@@ -1,0 +1,20 @@
+name: EpiCounty V1.4 Packet 2 provenance contract
+on:
+  push:
+    branches: ['feature/v1.4-scientific-provenance']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provenance-contract:
+    if: github.ref == 'refs/heads/feature/v1.4-scientific-provenance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.15'
+      - run: python scripts/utilities/check_v1_4_provenance_registry.py
