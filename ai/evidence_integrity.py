@@ -135,7 +135,7 @@ def _inspect_identity(item):
 
 
 def inspect_item(item):
-    if item.withheld is not None:
+    if getattr(item, "withheld", None) is not None:
         stop("Withheld evidence requires a verified partial-profile contract.")
     observed = _inspect_identity(item)
     from ai.scientific_integration import review_observations
