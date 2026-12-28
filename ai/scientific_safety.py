@@ -51,11 +51,21 @@ def bmi_interval_issue(frame):
     """Strict validation of the independent BMI component for partial disclosure."""
     columns = {"metric", "value", "lower", "upper"}
     warning = "BMI indicators withheld: the independent component is incomplete or invalid."
-    if not columns <= set(frame) or len(frame) != 3:
+    if not columns <= set(frame) or frame.columns.duplicated().any() or len(frame) != 3:
         return warning
-    if set(frame.metric) != {"mean bmi", "obesity", "overweight"}:
-        return warning
-    for metric, v, lo, hi in frame[["metric", "value", "lower", "upper"]].itertuples(index=False, name=None):
+    # The original IHME source uses "mean BMI"; older internal fixtures
+    # use "mean bmi". Accept only reviewed aliases, without changing the
+    # source label, receipt, or any numerical observation.
+    aliases = {"mean BMI": "mean bmi", "mean bmi": "mean bmi",
+               "obesity": "obesity", "overweight": "overweight"}
+    seen = set()
+    for label, v, lo, hi in frame[["metric", "value", "lower", "upper"]].itertuples(index=False, name=None):
+        if not isinstance(label, str) or label not in aliases:
+            return warning
+        metric = aliases[label]
+        if metric in seen:
+            return warning
+        seen.add(metric)
         try:
             if any(isinstance(x, (bool, str)) for x in (v, lo, hi)):
                 return warning

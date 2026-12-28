@@ -1,13 +1,13 @@
 name: EpiCounty V1.4 Packet 5 scientific lineage qualification
 on:
   push:
-    branches: ['feature/v1.4-scientific-qualification', 'feature/v1.4-missingness-contract', 'feature/v1.4-geography-interval-contract', 'feature/v1.4-partial-evidence-contract']
+    branches: ['feature/v1.4-scientific-qualification', 'feature/v1.4-missingness-contract', 'feature/v1.4-geography-interval-contract', 'feature/v1.4-partial-evidence-contract', 'feature/v1.4-bmi-metric-contract']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   scientific-qualification:
-    if: github.ref == 'refs/heads/feature/v1.4-scientific-qualification' || github.ref == 'refs/heads/feature/v1.4-missingness-contract' || github.ref == 'refs/heads/feature/v1.4-geography-interval-contract' || github.ref == 'refs/heads/feature/v1.4-partial-evidence-contract'
+    if: github.ref == 'refs/heads/feature/v1.4-scientific-qualification' || github.ref == 'refs/heads/feature/v1.4-missingness-contract' || github.ref == 'refs/heads/feature/v1.4-geography-interval-contract' || github.ref == 'refs/heads/feature/v1.4-partial-evidence-contract' || github.ref == 'refs/heads/feature/v1.4-bmi-metric-contract'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

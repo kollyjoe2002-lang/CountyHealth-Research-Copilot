@@ -24,7 +24,7 @@ def fixture():
     plan.constraint_contract = bind_catalog_resolution(plan, plan.constraint_contract)
     frames = {
         "get_bmi_summary": pd.DataFrame(dict(fips=["55079"]*3, year=[2019]*3,
-            metric=["mean bmi","obesity","overweight"],value=[29.0,.4,.7],
+            metric=["mean BMI","obesity","overweight"],value=[29.0,.4,.7],
             lower=[28.0,.39,.69],upper=[30.0,.41,.71])),
         "get_top_causes": pd.DataFrame(dict(fips=["55079"],year=[2019],cause_id=[543],
             cause_name=["WITHHELD_SENTINEL"],yll_rate=[111.958],lower=[-57.04],upper=[271.56],
@@ -64,6 +64,78 @@ class PartialProfile(unittest.TestCase):
         validate_interpretation_result(inp,result)
         result=replace(result,direct_answer=replace(result.direct_answer,text=result.direct_answer.text+" The leading cause was cancer."))
         with self.assertRaises(InterpretationValidationError): validate_interpretation_result(inp,result)
+
+    def test_bmi_reviewed_aliases_preserve_original_evidence(self):
+        from ai.scientific_safety import bmi_interval_issue
+        from ai.formatter import format_evidence_table
+        from ai.semantic_entailment import validate_semantic_entailment
+        from ai.exporter import build_docx_document
+        from ai.report_writer import report_to_markdown
+        from docx import Document
+        import io
+        for label in ("mean BMI", "mean bmi"):
+            with self.subTest(label=label):
+                p,b=fixture()
+                b.items[0].data.loc[b.items[0].data.metric == "mean BMI","metric"]=label
+                original=b.items[0].data.copy(deep=True)
+                self.assertIsNone(bmi_interval_issue(original))
+                seal(p,b)
+                pd.testing.assert_frame_equal(b.items[0].data,original)
+                rendered=format_evidence_table(b.items[0].source_function,b.items[0].data)
+                self.assertEqual(list(rendered["Metric"]),
+                                 ["Mean BMI","Obesity prevalence","Overweight prevalence"])
+                report=write_research_report(b)
+                inp=build_interpretation_input(b)
+                result=DeterministicInterpretationProvider().interpret(inp)
+                validate_interpretation_result(inp,result)
+                validate_semantic_entailment(inp,result)
+                markdown=report_to_markdown(report)
+                buffer=io.BytesIO()
+                build_docx_document(report).save(buffer)
+                buffer.seek(0)
+                doc=Document(buffer)
+                text=" ".join([paragraph.text for paragraph in doc.paragraphs]+
+                              [cell.text for table in doc.tables for row in table.rows for cell in row.cells])
+                for output in (markdown,text):
+                    self.assertIn(PARTIAL_PROFILE,output)
+                    self.assertIn("Mean BMI",output)
+                    self.assertIn("40.0%",output)
+                    self.assertNotIn("WITHHELD_SENTINEL",output)
+                pd.testing.assert_frame_equal(b.items[0].data,original)
+
+    def test_bmi_metric_identity_fail_closed(self):
+        from ai.scientific_safety import bmi_interval_issue
+        for labels in (
+            ["mean BMI","mean bmi","obesity"],
+            ["mean BMI","obesity","obesity"],
+            ["mean BMI","obesity","unknown"],
+            ["MEAN BMI","obesity","overweight"],
+            ["mean BMI ","obesity","overweight"],
+            [None,"obesity","overweight"],
+            [123,"obesity","overweight"],
+        ):
+            with self.subTest(labels=labels):
+                p,b=fixture()
+                b.items[0].data["metric"]=labels
+                self.assertIsNotNone(bmi_interval_issue(b.items[0].data))
+                with self.assertRaises(ConstraintViolation): seal(p,b)
+
+    def test_bmi_numeric_and_shape_guard_unchanged(self):
+        from ai.scientific_safety import bmi_interval_issue
+        for mutate in (
+            lambda f:f.assign(lower=[float("nan"),.39,.69]),
+            lambda f:f.assign(upper=[float("inf"),.41,.71]),
+            lambda f:f.assign(upper=[30.,1.01,.71]),
+            lambda f:f.assign(lower=[30.,.39,.69]),
+            lambda f:f.assign(value=[-1.,.4,.7]),
+            lambda f:f.assign(value=["29",.4,.7]),
+            lambda f:f.iloc[:2].copy(),
+            lambda f:pd.concat([f,f[["metric"]]],axis=1),
+        ):
+            p,b=fixture()
+            b.items[0].data=mutate(b.items[0].data)
+            self.assertIsNotNone(bmi_interval_issue(b.items[0].data))
+            with self.assertRaises(ConstraintViolation): seal(p,b)
 
     def test_mutations_reject(self):
         for mutate in (
