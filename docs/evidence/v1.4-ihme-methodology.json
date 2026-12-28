@@ -1,0 +1,55 @@
+{
+  "study_doi": "10.1186/s12916-026-04795-y",
+  "publication": "BMC Medicine (2026) 24:268",
+  "review_date": "2026-12-28",
+  "documents": [
+    {
+      "filename": "12916_2026_Article_4795 IHME.pdf",
+      "sha256": "892dcfe278c012b61bf24b55fdaa3ca217b71b03f62a4f15439416718e763ad8",
+      "evidence": {
+        "p3": "3110 historical geographic units encompass 3143 county equivalents in 2019",
+        "p4": "1000 draws; mean point estimate; 2.5th and 97.5th percentile uncertainty bounds",
+        "p12": "Attribution estimate uncertainty reflects heterogeneity in BMI-mortality associations"
+      }
+    },
+    {
+      "filename": "12916_2026_4795_MOESM1_ESM.pdf",
+      "sha256": "6b51c40adb2d372c546f437e30d621fec4dbfe9359c6a98b58bbc4c7d43fb1df",
+      "pages": 90,
+      "evidence": {
+        "pp26-28_section2.7_equations16-17": "GBD 2021 comparative risk assessment; PAF integrates cause-specific relative risk over BMI exposure distribution; attributable YLLs computed as PAF times YLLs",
+        "pp29-30_tableS1": "Alzheimer's disease and other dementias is a disease-level cause in the study hierarchy",
+        "p31_tableS2": "La Paz (04012) and Yuma (04027) share a historical analysis unit",
+        "p87_figureS39": "Published dementia attributable YLL and PAF plots have positive point estimates and shaded uncertainty intervals extending below zero; figure caption calls these confidence intervals, main paper defines uncertainty intervals"
+      }
+    }
+  ],
+  "signed_interval_scope": {
+    "datasets": ["BURDEN", "PAF"],
+    "filename_version": "Y2026M03D18",
+    "family": "NEURO_DEMENTIA",
+    "cause_id": 543,
+    "cause_name": "Alzheimer's disease and other dementias",
+    "age_group_id": 38,
+    "age_name": "20 plus, age standardized",
+    "negative_point_estimate_qualified": false,
+    "all_causes_qualified": false
+  },
+  "operator_source_cell": {
+    "fips": "55079",
+    "year": 2019,
+    "sex": "Both",
+    "race": "Total",
+    "source_file": "IHME_USA_BMI_COUNTY_RACE_ETHNICITY_2000_2019_BURDEN_NEURO_DEMENTIA_2019_BOTH_Y2026M03D18.CSV",
+    "value": 111.958360949744,
+    "lower": -57.0488925808191,
+    "upper": 271.565334366995,
+    "evidence": "Operator original CSV and warehouse diagnostic; independent file digest for this specific source cell not captured"
+  },
+  "document_authenticity_certified": false,
+  "external_source_universe_certified": false,
+  "individual_cell_authenticity_certified": false,
+  "release_authorized": false,
+  "presentation_authorized": false,
+  "multidimensional_activation": false
+}

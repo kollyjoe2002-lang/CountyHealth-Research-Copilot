@@ -5,7 +5,7 @@ inventory concordance do not authenticate individual source records or coverage.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from hashlib import sha256
 from math import isfinite
@@ -155,6 +155,27 @@ class ResolvedMeasurement:
 
 
 def resolve_measurement(row: SourceObservation) -> ResolvedMeasurement:
+    """Existing registry boundary; methodology review does not change runtime."""
+    return _resolve_measurement(row, _CAUSES)
+
+
+def resolve_methodology_measurement(row: SourceObservation) -> ResolvedMeasurement:
+    """Additional reviewed dementia identity for offline methodology checks only."""
+    causes = MappingProxyType({**_CAUSES,
+        "NEURO_DEMENTIA": (543, "Alzheimer's disease and other dementias")})
+    measurement = _resolve_measurement(row, causes)
+    if row.cause_id == 543:
+        # The source methodology does not certify this cell or promote it to
+        # the three original published sample-corroborated cause identities.
+        return replace(measurement,
+            definition=replace(measurement.definition, review=ReviewStatus.PROVISIONAL,
+                limitations="Dementia methodology reviewed; individual source cell authentication pending."),
+            registry_version="1.4-signed-uncertainty.1",
+            evidence_reference="docs/evidence/v1.4-ihme-methodology.json")
+    return measurement
+
+
+def _resolve_measurement(row: SourceObservation, causes) -> ResolvedMeasurement:
     """Recognize a reviewed source schema, not source authenticity or data availability.
 
     Initial population basis is deliberately limited to age group 38, the
@@ -189,7 +210,7 @@ def resolve_measurement(row: SourceObservation) -> ResolvedMeasurement:
         prefix = row.dataset.value + "_"
         if not family.startswith(prefix):
             raise ProvenanceError("DATASET_FAMILY_MISMATCH")
-        cause = _CAUSES.get(family[len(prefix):])
+        cause = causes.get(family[len(prefix):])
         if cause is None:
             raise ProvenanceError("UNREVIEWED_CAUSE")
         if type(row.cause_id) is not int or (row.cause_id, row.cause_name) != cause:
