@@ -1,13 +1,13 @@
 name: EpiCounty V1.4 Packet 5 scientific lineage qualification
 on:
   push:
-    branches: ['feature/v1.4-scientific-qualification', 'feature/v1.4-missingness-contract', 'feature/v1.4-geography-interval-contract', 'feature/v1.4-partial-evidence-contract', 'feature/v1.4-bmi-metric-contract', 'feature/v1.4-signed-uncertainty-contract', 'feature/v1.4-risk-attribution-contract']
+    branches: ['feature/v1.4-scientific-qualification', 'feature/v1.4-missingness-contract', 'feature/v1.4-geography-interval-contract', 'feature/v1.4-partial-evidence-contract', 'feature/v1.4-bmi-metric-contract', 'feature/v1.4-signed-uncertainty-contract', 'feature/v1.4-risk-attribution-contract', 'feature/v1.4-attribution-lineage-contract']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   scientific-qualification:
-    if: github.ref == 'refs/heads/feature/v1.4-scientific-qualification' || github.ref == 'refs/heads/feature/v1.4-missingness-contract' || github.ref == 'refs/heads/feature/v1.4-geography-interval-contract' || github.ref == 'refs/heads/feature/v1.4-partial-evidence-contract' || github.ref == 'refs/heads/feature/v1.4-bmi-metric-contract' || github.ref == 'refs/heads/feature/v1.4-signed-uncertainty-contract' || github.ref == 'refs/heads/feature/v1.4-risk-attribution-contract'
+    if: github.ref == 'refs/heads/feature/v1.4-scientific-qualification' || github.ref == 'refs/heads/feature/v1.4-missingness-contract' || github.ref == 'refs/heads/feature/v1.4-geography-interval-contract' || github.ref == 'refs/heads/feature/v1.4-partial-evidence-contract' || github.ref == 'refs/heads/feature/v1.4-bmi-metric-contract' || github.ref == 'refs/heads/feature/v1.4-signed-uncertainty-contract' || github.ref == 'refs/heads/feature/v1.4-risk-attribution-contract' || github.ref == 'refs/heads/feature/v1.4-attribution-lineage-contract'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -19,6 +19,7 @@ jobs:
         with:
           python-version: '3.11.15'
       - run: python -m pip install -r requirements.txt
+      - run: python scripts/utilities/check_v1_4_attribution_lineage.py
       - run: python scripts/utilities/check_v1_4_risk_attribution.py
       - run: python scripts/utilities/check_v1_4_signed_uncertainty.py
       - run: python scripts/utilities/check_v1_4_provenance_registry.py
