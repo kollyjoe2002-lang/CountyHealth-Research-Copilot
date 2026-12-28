@@ -145,6 +145,8 @@ def _execute(
 ) -> RequestPolicyResult:
     from ai.constraint_contract import normalize_geographic_scope
     request = replace(request, geographic_scope=normalize_geographic_scope(request.geographic_scope))
+    from ai.attribution_contract import basis_label, route_basis
+    basis = route_basis(request.intent.value, request.evidence_domain or "IHME")
     return RequestPolicyResult(
         request=request,
         decision=RequestPolicyDecision.EXECUTE,
@@ -153,7 +155,7 @@ def _execute(
             "sufficiently specified for deterministic execution."
         ),
         assumptions=list(
-            assumptions or []
+            [*(assumptions or []), basis_label(basis)]
         ),
     )
 
@@ -182,6 +184,12 @@ def apply_request_policy(
     raw = request.question.raw_text
     if re.search(r"\b(forecast|predict|causal|causality)\b|\beffect of\b", raw, re.I):
         return _reject(request, "Forecasts and causal inference are not supported", R.OPERATION_UNSUPPORTED)
+    from ai.attribution_contract import validate_requested_basis
+    from ai.constraint_contract import ConstraintViolation
+    try:
+        validate_requested_basis(raw, request.requested_attribution)
+    except ConstraintViolation as exc:
+        return _reject(request, str(exc), exc.reason)
     if (re.search(SEX_WORDS, raw, re.I) and re.search(AGE_PATTERN, raw, re.I) and re.search(RURAL_WORDS, raw, re.I)):
         return _reject(request, "Sex × age × rurality is not validated", R.DEMOGRAPHIC_COMBINATION_UNSUPPORTED)
     if re.search(RACE_WORDS, raw, re.I) and (re.search(SEX_WORDS, raw, re.I) or re.search(AGE_PATTERN, raw, re.I) or re.search(RURAL_WORDS, raw, re.I)):

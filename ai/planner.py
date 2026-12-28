@@ -65,6 +65,13 @@ def build_analysis_plan(
     Convert a classified research question into a transparent
     sequence of approved analytical operations.
     """
+    from ai.attribution_contract import validate_requested_basis
+    from ai.constraint_contract import ConstraintViolation
+    try:
+        validate_requested_basis(classified.question.raw_text, classified.extracted_entities.get("requested_attribution"))
+    except ConstraintViolation as exc:
+        return AnalysisPlan(classified.question, classified.intent, [],
+                            unresolved_items=[str(exc)], resolved_context={"failure_reason": exc.reason})
     if classified.extracted_entities.get("multidimensional_request") is not None:
         resolution = classified.extracted_entities["multidimensional_resolution"]
         from ai.multidimensional_integration import plan_function
@@ -589,6 +596,7 @@ def build_analysis_plan(
     unresolved_items=unresolved_items,
     resolved_context={
         "evidence_domain": evidence_domain,
+        "measure_basis": contract.value("measure_basis"),
     },
 )
     plan.constraint_contract = contract

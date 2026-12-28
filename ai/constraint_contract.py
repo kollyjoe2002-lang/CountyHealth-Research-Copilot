@@ -224,8 +224,10 @@ def normalize_direction(intent, direction):
 
 
 def check_constraints(intent, source, raw, county, cause, dimension, groups,
-                      scope, years, direction=None):
+                      scope, years, direction=None, requested_attribution=None):
     """Validate material constraint compatibility before defaults/resolution."""
+    from ai.attribution_contract import validate_requested_basis
+    validate_requested_basis(raw, requested_attribution)
     route = _route(intent, source)
     bindings = {v for fn in route for v in _PARAMS[fn].values()}
     disparity = "group_a" in bindings
@@ -337,7 +339,8 @@ def check_semantic(request):
         _stop(R.TEMPORAL_CONSTRAINT_UNSUPPORTED, "A snapshot or comparison cannot discard an explicit interval.")
     return check_constraints(intent, request.evidence_domain or "IHME", request.question.raw_text,
                              request.county_name, request.cause_name, request.demographic_dimension,
-                             request.demographic_groups, request.geographic_scope, years, request.direction)
+                             request.demographic_groups, request.geographic_scope, years, request.direction,
+                             request.requested_attribution)
 
 
 def contract_for(classified, *, original=None):
@@ -348,8 +351,10 @@ def contract_for(classified, *, original=None):
     county, cause, scope, direction = (e.get(k) for k in
         ("semantic_county_name", "semantic_cause_name", "geographic_scope", "direction"))
     route = check_constraints(intent, source, classified.question.raw_text, county, cause,
-                              dimension, groups, scope, years, direction)
+                              dimension, groups, scope, years, direction, e.get("requested_attribution"))
+    from ai.attribution_contract import route_basis
     values = {"source": source, "operation": intent,
+              "measure_basis": route_basis(intent, source),
               "county": county, "cause": cause, "measure": cause,
               "dimension": dimension, "group_a": groups[0] if groups else None,
               "group_b": groups[1] if len(groups) > 1 else None,
@@ -366,17 +371,19 @@ def contract_for(classified, *, original=None):
     original_fields = {"source": "evidence_domain", "county": "county_name", "cause": "cause_name",
                        "measure": "cause_name", "year": "year", "first_year": "start_year",
                        "last_year": "end_year", "dimension": "demographic_dimension", "geography": "geographic_scope",
-                       "direction": "direction"}
+                       "direction": "direction", "measure_basis": "requested_attribution"}
     for name, value in values.items():
         bindings = tuple(f"{fn}.{param}" for fn in route for param, target in _PARAMS[fn].items() if target == name)
-        if name in {"source", "operation", "geography"}:
+        if name in {"source", "operation", "geography", "measure_basis"}:
             bindings = route
         if name == "direction" and value:
             bindings = ("descriptive evidence includes both directions",)
         if not bindings:
             continue
         requested = getattr(original, original_fields[name], None) if original is not None and name in original_fields else value
-        result.append(Constraint(name, requested, value, "default" if requested is None else "request", bindings))
+        if name == "measure_basis":
+            requested = e.get("requested_attribution")
+        result.append(Constraint(name, requested, value, "fixed" if name == "measure_basis" else "default" if requested is None else "request", bindings))
     # Record fixed filters from the authoritative registry, not invented group IDs.
     for fn in route:
         if fn not in CAPABILITIES:
@@ -412,6 +419,11 @@ def assert_plan_bindings(plan, contract, *, resolved=False):
     """Require the ordered certified route and actual parameter bindings."""
     if plan.intent.value != contract.intent or (plan.resolved_context.get("evidence_domain") or "IHME") != contract.source:
         _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "Plan intent or evidence source differs from the contract.")
+    from ai.attribution_contract import route_basis, validate_requested_basis
+    validate_requested_basis(plan.question.raw_text, next((c.requested for c in contract.constraints if c.name == "measure_basis"), None))
+    expected_basis = route_basis(contract.intent, contract.source)
+    if contract.value("measure_basis") != expected_basis or plan.resolved_context.get("measure_basis") != expected_basis:
+        _stop(R.MEASURE_CONSTRAINT_UNSUPPORTED, "The plan measure basis differs from the certified route.")
     if resolved and any(plan.resolved_context.get(key) != value for key, value in contract.resolved_labels):
         _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "Catalog labels changed after resolution.")
     executable = []

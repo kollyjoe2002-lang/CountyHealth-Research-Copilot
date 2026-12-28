@@ -180,6 +180,10 @@ class OpenAISemanticParser:
                 "geographic_scope": {
                     "type": ["string", "null"],
                 },
+                "requested_attribution": {
+                    "type": ["string", "null"],
+                    "enum": [None, "non_optimal_bmi", "total", "other_risk", "unsupported"],
+                },
                 "evidence_domain": {
                     "type": ["string", "null"],
                     "enum": [
@@ -212,6 +216,7 @@ class OpenAISemanticParser:
                 "direction",
                 "geographic_scope",
                 "evidence_domain",
+                "requested_attribution",
                 "needs_clarification",
                 "clarification_question",
                 "explanation",
@@ -289,6 +294,12 @@ Use "PLACES_IHME" when the user explicitly asks to
 relate, compare, contextualize, or jointly examine
 PLACES prevalence with IHME disease burden.
 
+For requested_attribution, preserve explicit risk-specific or total disease YLL/burden requests:
+non_optimal_bmi for BMI-attributable burden, total for total or all-risk burden,
+other_risk for another specified risk (including obesity-only), unsupported for PAF
+or ambiguous risk attribution. Null for generic burden/YLL, BMI prevalence or mean BMI,
+and PLACES prevalence; all causes and total population do not specify attribution.
+Never convert an explicit attribution constraint to null.
 Leave evidence_domain null when the user does not indicate
 a specific evidence system.
 
@@ -548,6 +559,7 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
                     parsed["demographic_groups"]
                 ),
                 direction=normalize_direction(intent, parsed["direction"]),
+                requested_attribution=parsed.get("requested_attribution"),
                 geographic_scope=(
                     normalize_geographic_scope(parsed["geographic_scope"])
                     if parsed.get("multidimensional") is None

@@ -195,6 +195,10 @@ def is_partial(bundle):
 
 
 def _inspect_bundle(bundle, contract):
+    from ai.attribution_contract import route_basis
+    expected = route_basis(contract.intent, contract.source)
+    if contract.value("measure_basis") != expected or bundle.context.get("measure_basis") != expected:
+        stop("Evidence measure basis differs from the certified route.")
     if not is_partial(bundle):
         return tuple((i.source_function, inspect_item(i)) for i in bundle.items)
     from ai.models import WithheldComponent
@@ -289,7 +293,9 @@ def issue_receipt(plan, bundle):
     operation = ("County observations by source and measurement year"
                  if c.intent == "trend_comparison" and c.source == "PLACES_IHME"
                  else c.intent.replace("_", " ").title())
-    executed = [("Operation", operation), ("Source", c.source), ("Period", period)]
+    from ai.attribution_contract import basis_label
+    executed = [("Operation", operation), ("Source", c.source), ("Period", period),
+                ("Route methodology (not result certification)", basis_label(c.value("measure_basis")))]
     if is_partial(bundle): executed.append(("Completeness", "PARTIAL"))
     for id_name, label in (("county","County FIPS"), ("cause","Cause ID"), ("measure","Measure ID"),
                            ("group_a","Group A ID"), ("group_b","Group B ID")):

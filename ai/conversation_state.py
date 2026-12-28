@@ -234,7 +234,7 @@ class TurnParser:
         parsed_delta = False
         if re.fullmatch(r'(?:change (?:the )?year to |use )?\d{4}', low):
             updates['year'] = int(low[-4:])
-        elif self.pending == 'evidence_domain' and low in {'both', 'ihme', 'cdc places', 'places', 'ihme burden', 'cdc places prevalence'}:
+        elif self.pending == 'evidence_domain' and low in {'both', 'ihme', 'cdc places', 'places', 'ihme burden', 'ihme reported yll rates', 'cdc places prevalence'}:
             updates['evidence_domain'] = 'PLACES_IHME' if low == 'both' else 'IHME' if low.startswith('ihme') else 'PLACES'
         elif self.pending == 'county_name' and re.fullmatch(r'[A-Za-z ]{2,40}', text):
             # The state answer remains a label, never a guessed FIPS/ID; canonical
@@ -245,7 +245,7 @@ class TurnParser:
             parsed_delta = True
             delta = self.parser.parse(question)
             for field in ('cause_name','county_name','year','start_year','end_year','evidence_domain',
-                          'geographic_scope','direction','demographic_dimension'):
+                          'geographic_scope','direction','demographic_dimension','requested_attribution'):
                 value = getattr(delta, field)
                 if value is not None:
                     updates[field] = value

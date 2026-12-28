@@ -176,6 +176,7 @@ def fallback(outcome, catalog=None):
         R.DATA_UNAVAILABLE: 'The requested combination was checked and the required records were not available. This does not imply source-declared suppression.',
         R.DEMOGRAPHIC_COMBINATION_UNSUPPORTED: 'This population combination is outside the validated capability envelope. Multiple changing demographic dimensions, race intersections, and sex × age × rurality cannot be executed. PLACES demographic subgroup prevalence is unsupported.',
         R.GEOGRAPHIC_COMBINATION_UNSUPPORTED: 'This geographic combination is outside the validated capability envelope.',
+        R.MEASURE_CONSTRAINT_UNSUPPORTED: 'The requested total burden or specific risk attribution is not qualified. No substitute was executed. The reviewed IHME study concerns non-optimal BMI; warehouse attribution remains unverified.',
         R.POPULATION_CONSTRAINT_UNSUPPORTED: 'The requested population restriction cannot be honored by this operation. No broader population estimate was substituted. Rephrase with a supported operation, or say “use all residents” to propose removing a single explicit population restriction. Confirmation and full revalidation are required; otherwise start a new complete question.',
         R.GEOGRAPHIC_CONSTRAINT_UNSUPPORTED: 'The requested geography cannot be honored by this operation. No broader geographic estimate was substituted.',
         R.TEMPORAL_CONSTRAINT_UNSUPPORTED: 'The requested time selection cannot be honored. Specify one observation year or one supported trend interval.',
@@ -186,7 +187,7 @@ def fallback(outcome, catalog=None):
         R.AMBIGUOUS_HEALTH_CONCEPT: 'The requested condition is ambiguous. Which specific health condition do you mean?',
         R.AMBIGUOUS_DEMOGRAPHIC_VALUE: 'The population description is not uniquely resolved. Please specify the sex, age group, and any fixed population filters independently.',
         R.INFRASTRUCTURE_UNAVAILABLE: 'A required API, database, or execution service could not complete the request. I cannot determine scientific data availability from this infrastructure failure.',
-        R.SOURCE_REQUIRED: 'Do you want CDC PLACES prevalence, IHME burden, or both? The sources measure different outcomes; a combined analysis requires an approved concept pair and supported operation.',
+        R.SOURCE_REQUIRED: 'Do you want CDC PLACES prevalence, IHME reported YLL rates, or both? The reviewed IHME study concerns non-optimal BMI, not total disease burden; warehouse attribution remains unverified. The sources measure different outcomes; a combined analysis requires an approved concept pair and supported operation.',
         R.YEAR_REQUIRED: 'Which observation year would you like to analyze?',
         R.INTENT_AMBIGUOUS: 'I need a more specific research intent before analysis. Please identify the condition, comparison, source, geography, or year that is unresolved.',
     }

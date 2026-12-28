@@ -86,6 +86,7 @@ class SemanticAnalysisRequest:
     multidimensional: MultidimensionalRequest | None = None
     constraint_changes: tuple[str, ...] = ()
     original_question: str | None = None
+    requested_attribution: str | None = None
 
 
 class RequestPolicyDecision(str, Enum):
