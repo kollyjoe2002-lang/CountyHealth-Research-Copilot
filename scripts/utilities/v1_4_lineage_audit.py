@@ -15,6 +15,7 @@ from contextlib import ExitStack
 import pandas as pd
 
 from ai.coverage_contract import partition_evidence
+from ai.scientific_safety import yll_interval_issue, COUNTY_RECORD_WARNING
 from ai.provenance_registry import assess_inventory, EXPECTED_INVENTORY_COUNT, EXPECTED_INVENTORY_SHA256
 from scripts.utilities.v1_4_source_samples import (
     SPECS, LOCATIONS, VERSION, filename, dataset, matches, location, triple,
@@ -116,7 +117,7 @@ def burden(conn, *, fips=None, cause=None, years=None, dimension=None, group=Non
     if years is not None:
         need(bool(years), "Empty year scope")
         predicates.append("year IN ("+",".join("?" for _ in years)+")"); params.extend(years)
-    return records(conn, "SELECT fips, location_id, cause_id, cause_name, year, sex_name, race_name, age_name, source_file, val, lower, upper FROM ihme.burden WHERE "+" AND ".join(predicates), params)
+    return records(conn, "SELECT fips, location_id, location_name, cause_id, cause_name, year, sex_name, race_name, age_name, sex_id, race_id, age_group_id, measure_id, metric_id, source_file, val, lower, upper FROM ihme.burden WHERE "+" AND ".join(predicates), params)
 
 
 def places(conn, *, fips=None, measure="STROKE", years=None, canonical=True):
@@ -165,6 +166,64 @@ def compare_reference_values(row, ref, spec):
     return state
 
 
+def geographic_key(row):
+    key = location(row)
+    need(key is not None, "Null geographic lineage key")
+    return (int(row["location_id"]), key)
+
+
+def geographic_index(rows):
+    result = {}
+    for row in rows:
+        key = geographic_key(row)
+        need(key not in result, "Duplicate composite geographic lineage key")
+        result[key] = row
+    return result
+
+
+def verify_shared_geography(alias, yuma, spec):
+    need(geographic_key(alias)==(94063,"04012") and geographic_key(yuma)==(94063,"04027"),
+         "Reviewed shared geography identity mismatch")
+    need(alias["location_name"]=="La Paz County (Arizona)" and yuma["location_name"]=="Yuma County (Arizona)",
+         "Reviewed shared geography name mismatch")
+    need(matches(alias,spec) and matches(yuma,spec), "Reviewed shared geography basis mismatch")
+    fields = ("source_file","sex_id","sex_name","race_id","race_name","age_group_id","age_name",
+              "year","measure_id","measure_name","metric_id","metric_name")
+    fields += ("metric",) if dataset(spec)=="BMI" else ("cause_id","cause_name")
+    need(all(alias[k]==yuma[k] for k in fields), "Reviewed shared geography partition mismatch")
+    try:
+        alias_values,yuma_values=triple(alias),triple(yuma)
+    except SampleError as exc:
+        raise AuditError("Invalid reviewed shared geography estimate") from exc
+    for a,b in zip(alias_values,yuma_values,strict=True):
+        equal(a,b,"reviewed shared source estimate")
+
+
+REVIEWED_INTERVAL_IDENTITY = {
+    "fips":"55079","location_id":3686,"location_name":"Milwaukee County (Wisconsin)",
+    "cause_id":543,"cause_name":"Alzheimer's disease and other dementias",
+    "year":2019,"sex_id":3,"sex_name":"Both","race_id":1,"race_name":"Total",
+    "age_group_id":38,"age_name":"20 plus, age standardized","measure_id":4,"metric_id":3,
+    "source_file":"IHME_USA_BMI_COUNTY_RACE_ETHNICITY_2000_2019_BURDEN_NEURO_DEMENTIA_2019_BOTH_Y2026M03D18.CSV",
+}
+REVIEWED_INTERVAL_VALUES = (111.958360949744,-57.0488925808191,271.565334366995)
+
+
+def reviewed_interval_fidelity(row, raw):
+    """Only the independently observed exact cell may pass fidelity, not interpretation."""
+    need(all(raw.get(k)==v for k,v in REVIEWED_INTERVAL_IDENTITY.items()),
+         "Unreviewed invalid raw estimate or interval")
+    for k,v in zip(("val","lower","upper"),REVIEWED_INTERVAL_VALUES,strict=True):
+        equal(raw[k],v,"reviewed original signed interval")
+    for k,v in zip(("yll_rate","lower","upper"),REVIEWED_INTERVAL_VALUES,strict=True):
+        equal(row[k],v,"signed interval presentation fidelity")
+    need(yll_interval_issue(pd.DataFrame([row])) is not None, "Signed interval presentation was not withheld")
+    return {"scientific_interpretation":"BLOCKED","source_fidelity":"PASS",
+            "source_cell":dict(REVIEWED_INTERVAL_IDENTITY),"source_values":list(REVIEWED_INTERVAL_VALUES),
+            "evidence":"operator original CSV diagnostic; no independent file digest for this extra observation",
+            "presentation":"whole top-causes section/report withheld; no clipping or removal"}
+
+
 def source_reference(conn, report):
     need(report.get("sample_version")==VERSION and report.get("status")=="EXTRACTED"
          and report.get("records")==len(SPECS)*len(LOCATIONS), "Reference sample contract mismatch")
@@ -194,13 +253,15 @@ def source_reference(conn, report):
         fields = "location_id,location_name,fips,sex_id,sex_name,race_id,race_name,age_group_id,age_name,year,measure_id,measure_name,metric_id,metric_name,source_file,val,lower,upper"
         fields += ",metric" if d=="BMI" else ",cause_id,cause_name"
         first = expected[0]
-        ids = [r["location_id"] for r in expected]
-        rows = exact_source_rows(conn, f"SELECT {fields} FROM {table} WHERE source_file=? AND location_id IN (?,?,?,?) AND sex_id=? AND race_id=? AND age_group_id=? AND year=? AND measure_id=? AND metric_id=?",
-                       [filename(spec),*ids,*[first[k] for k in ("sex_id","race_id","age_group_id","year","measure_id","metric_id")]])
-        actual = index(rows, ("location_id",))
-        require_exact(actual, {(r["location_id"],):None for r in expected}, "raw source sample keys")
+        rows = exact_source_rows(conn, f"SELECT {fields} FROM {table} WHERE source_file=? AND (fips IN (?,?,?,?) OR (location_id=102 AND fips IS NULL)) AND sex_id=? AND race_id=? AND age_group_id=? AND year=? AND measure_id=? AND metric_id=?",
+                       [filename(spec),"55079","56001","04027","04012",*[first[k] for k in ("sex_id","race_id","age_group_id","year","measure_id","metric_id")]])
+        actual = geographic_index(rows)
+        expected_keys = {geographic_key(r) for r in expected}
+        need((94063,"04027") in expected_keys, "Reviewed Yuma identity changed")
+        require_exact(actual, expected_keys | {(94063,"04012")}, "raw source sample keys plus reviewed alias")
+        verify_shared_geography(actual[(94063,"04012")], actual[(94063,"04027")], spec)
         for ref in expected:
-            row = actual[(ref["location_id"],)]
+            row = actual[geographic_key(ref)]
             # Match every recorded identifier/name, not merely the estimates.
             need(matches(row,spec) and location(row)==ref["sample_location"], "Source sample basis mismatch")
             need(ref["source_file"]==filename(spec) and ref["dataset"]==d and ref["cause_id"]==spec[7] and ref["subtype"]==spec[8], "Reference source identity mismatch")
@@ -224,7 +285,11 @@ def source_reference(conn, report):
     need(counts == EXPECTED_COUNTS and count == len(SPECS)*len(LOCATIONS),
          "Actual observation count mismatch")
     return {"records":count,**counts,"missing_observations":missing_cells,"sample_coverage_only":True,
-            "external_authenticity_certified":False}
+            "external_authenticity_certified":False,
+            "shared_geography": {"additional_records_checked":len(SPECS),
+               "county_fips":["04012","04027"],"source_location_id":94063,
+               "evidence":"operator original-CSV diagnostic; alias checked against fixed Yuma source reference",
+               "interpretation":COUNTY_RECORD_WARNING}}
 
 
 class RouteAudit:
@@ -232,6 +297,7 @@ class RouteAudit:
         self.conn, self.access = conn, access
         self.partitions = set()
         self.matched = 0
+        self.diagnostics = {}
 
     def route(self, name, **kwargs):
         fn = getattr(self.access,name)
@@ -289,6 +355,7 @@ class RouteAudit:
         raw = index(nonnull(rows),("fips",))
         require_exact(out,raw,"warehouse ranking universe")
         need(len(raw)>=2,"Ranking requires multiple counties")
+        self.diagnostics["geography"] = {"county_records":len(raw), "distinct_ihme_location_ids":len({r["location_id"] for r in raw.values()}), "interpretation":COUNTY_RECORD_WARNING}
         ranks = rank_expected(raw)
         for key,row in out.items():
             need(row["cause_id"]==cause and row["year"]==year and raw[key]["location_id"]==eligible[key]["location_id"],"Ranking identity mismatch")
@@ -307,7 +374,23 @@ class RouteAudit:
         need(len(out)==len(expected_values),"Top cause count mismatch")
         for key,row in out.items():
             need(key in raw and row["fips"]==fips and row["year"]==year,"Unexpected top cause identity")
-            self.match(row,raw[key])
+            if fips=="55079" and year==2019 and key==(543,):
+                self.diagnostics["reviewed_interval"] = reviewed_interval_fidelity(row,raw[key])
+                self.partitions.add(source_partition(raw[key],"BURDEN"))
+                self.matched += 1
+            else:
+                self.match(row,raw[key])
+        if fips=="55079" and year==2019:
+            need("reviewed_interval" in self.diagnostics,"Reviewed signed interval missing from fixed top-causes sample")
+            from ai.scientific_integration import review_observations
+            from ai.constraint_contract import ConstraintViolation
+            from types import SimpleNamespace
+            try:
+                review_observations(SimpleNamespace(source_function="get_top_causes",data=pd.DataFrame(list(out.values())),parameters={}))
+            except ConstraintViolation:
+                pass
+            else:
+                raise AuditError("Research report failed to withhold signed interval")
         for a,b in zip(sorted((r["yll_rate"] for r in out.values()),reverse=True),expected_values,strict=True):
             equal(a,b,"top cause selection")
 
@@ -474,7 +557,7 @@ def run_case_matrix(conn):
                       ("age_disparity",lambda:demographic("Age group","age",("60 to 64","80 to 84")))])
         results=[]
         for name,fn in cases:
-            a.matched=0; a.partitions=set(); tick=perf_counter()
+            a.matched=0; a.partitions=set(); a.diagnostics={}; tick=perf_counter()
             try:
                 fn()
                 need(a.matched>0,"No original source records compared")
@@ -482,5 +565,5 @@ def run_case_matrix(conn):
             except Exception as exc:
                 status,reason="FAIL",str(exc) if isinstance(exc,AuditError) else type(exc).__name__
             results.append(dict(case=name,status=status,reason=reason,matched_records=a.matched,
-                                source_partition_states=sorted(a.partitions),seconds=round(perf_counter()-tick,3)))
+                                source_partition_states=sorted(a.partitions),diagnostics=a.diagnostics,seconds=round(perf_counter()-tick,3)))
         return results

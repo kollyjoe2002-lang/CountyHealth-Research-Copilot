@@ -11,6 +11,8 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 
+from ai.scientific_safety import yll_interval_issue, COUNTY_RECORD_WARNING
+
 from data_access import (  # noqa: E402
     get_bmi_summary,
     get_cause_trend,
@@ -32,6 +34,7 @@ st.set_page_config(
 
 
 st.title("📍 County Profile")
+st.caption(COUNTY_RECORD_WARNING)
 
 st.write(
     """
@@ -209,7 +212,10 @@ top_causes = get_top_causes(
     limit=10,
 )
 
-if top_causes.empty:
+top_causes_issue = yll_interval_issue(top_causes)
+if top_causes_issue:
+    st.warning(top_causes_issue)
+elif top_causes.empty:
     st.warning(
         "No cause-burden estimates are available for the selected "
         "county and year."
@@ -333,7 +339,9 @@ st.caption(
     "including the 95% uncertainty interval."
 )
 
-if top_causes.empty:
+if top_causes_issue:
+    st.warning("Cause trend selection withheld because the top-causes interval check failed.")
+elif top_causes.empty:
     st.warning(
         "A trend cannot be displayed because no cause estimates "
         "are available."
@@ -369,7 +377,10 @@ else:
         cause_id=selected_cause_id,
     )
 
-    if trend.empty:
+    trend_issue = yll_interval_issue(trend)
+    if trend_issue:
+        st.warning(trend_issue)
+    elif trend.empty:
         st.warning(
             "No historical trend is available for the selected cause."
         )

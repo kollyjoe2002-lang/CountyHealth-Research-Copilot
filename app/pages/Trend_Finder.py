@@ -12,6 +12,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 
+from ai.scientific_safety import yll_interval_issue, COUNTY_RECORD_WARNING
 from data_access import get_cause_trend  # noqa: E402
 
 from components.lookups import (  # noqa: E402
@@ -28,6 +29,7 @@ st.set_page_config(
 
 
 st.title("📈 Trend Finder")
+st.caption(COUNTY_RECORD_WARNING)
 
 st.write(
     """
@@ -156,6 +158,10 @@ for county_name in selected_counties:
         cause_id=selected_cause_id,
     )
 
+    issue = yll_interval_issue(county_trend)
+    if issue:
+        st.warning(issue)
+        st.stop()
     if county_trend.empty:
         continue
 

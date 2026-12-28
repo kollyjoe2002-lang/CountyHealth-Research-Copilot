@@ -51,6 +51,7 @@ def frames(fn, params):
         d["fips"] = "55079"
     if fn == "get_bmi_summary": d["metric"] = "obesity"
     if fn in {"get_top_causes","get_long_term_change"}: d["cause_id"] = 494
+    if fn == "get_top_causes": d.update(lower=10.0,upper=14.0)
     if fn == "get_cause_trend": d["year"] = 2019
     if fn == "get_places_county_measure_trend": d.update(measurement_year=2019,carry_forward=False)
     if fn == "get_places_ihme_county_trend_context":

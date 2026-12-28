@@ -16,7 +16,7 @@ from scripts.utilities.v1_4_source_samples import (
     MISSING_SPEC,MISSING_LOCATION,NUMERICAL,MISSING,EXPECTED_COUNTS,source_values,expected_state,
 )
 from scripts.utilities.v1_4_lineage_audit import (
-    AuditError,RouteAudit,index,equal,require_exact,rank_expected,source_partition,check_triple,source_reference,compare_reference_values,exact_source_rows,
+    AuditError,RouteAudit,index,equal,require_exact,rank_expected,source_partition,check_triple,source_reference,compare_reference_values,exact_source_rows,geographic_index,verify_shared_geography,reviewed_interval_fidelity,REVIEWED_INTERVAL_IDENTITY,REVIEWED_INTERVAL_VALUES,
 )
 from scripts.utilities.run_v1_4_scientific_qualification import validate_paths, connect_isolated
 
@@ -154,7 +154,7 @@ class PureChecks(unittest.TestCase):
             name=filename(spec); _,year,sex,race,age,mid,metric,cause,subtype=spec
             refs=[]; raw=[]
             for i,key in enumerate(LOCATIONS):
-                rec=dict(location_id=102 if key=="USA" else 1000+i,location_name=key,
+                rec=dict(location_id=102 if key=="USA" else 94063 if key=="04027" else 1000+i,location_name="Yuma County (Arizona)" if key=="04027" else key,
                          fips=None if key=="USA" else key,sex_id={"BOTH":3,"FEMALE":2,"MALE":1}[sex],
                          sex_name=sex.title(),race_id=1 if race=="Total" else 2,race_name=race,
                          age_group_id=38 if age.startswith("20") else 17,age_name=age,year=year,
@@ -165,6 +165,7 @@ class PureChecks(unittest.TestCase):
                          value=[None]*3 if expected_state(spec,key)==MISSING else [10.,9.,11.])
                 refs.append(rec)
                 raw.append({**rec,"metric":subtype,**dict(zip(("val","lower","upper"),rec["value"]))})
+            raw.append(dict(raw[-1], fips="04012",location_name="La Paz County (Arizona)"))
             samples.append(dict(source_file=name,sha256="a"*64,bytes=100,records=refs))
             raw_by_file[name]=raw
         report=dict(sample_version=VERSION,status="EXTRACTED",records=48,inventory=inventory,samples=samples,**EXPECTED_COUNTS)
@@ -177,6 +178,14 @@ class PureChecks(unittest.TestCase):
                 "scripts.utilities.v1_4_lineage_audit.assess_inventory",return_value=SimpleNamespace(matches_packet1=True)):
             result=source_reference(None,report)
             self.assertEqual(result["records"],48)
+            self.assertEqual(result["shared_geography"]["additional_records_checked"],12)
+            alias=raw_by_file[filename(SPECS[1])][-1]
+            alias["val"]=20
+            with self.assertRaises(AuditError): source_reference(None,report)
+            alias["val"]=10.
+            alias["fips"]="04027"
+            with self.assertRaises(AuditError): source_reference(None,report)
+            alias["fips"]="04012"
             for k,v in EXPECTED_COUNTS.items(): self.assertEqual(result[k],v)
             self.assertFalse(result["missing_observations"][0]["numerical_estimate_available"])
             missing_raw=raw_by_file[filename(MISSING_SPEC)][2]
@@ -198,6 +207,36 @@ class PureChecks(unittest.TestCase):
             report["sample_version"]=VERSION
             report["samples"][0]["records"][0]["value"][0]=999
             with self.assertRaises(AuditError): source_reference(None,report)
+
+    def test_reviewed_negative_interval_fidelity_not_interpretation(self):
+        from ai.scientific_safety import yll_interval_issue
+        from ai.scientific_integration import review_observations
+        from ai.constraint_contract import ConstraintViolation
+        raw=dict(REVIEWED_INTERVAL_IDENTITY, **dict(zip(("val","lower","upper"),REVIEWED_INTERVAL_VALUES)))
+        out=dict(zip(("yll_rate","lower","upper"),REVIEWED_INTERVAL_VALUES))
+        result=reviewed_interval_fidelity(out,raw)
+        self.assertEqual(result["source_fidelity"],"PASS")
+        self.assertEqual(result["scientific_interpretation"],"BLOCKED")
+        with self.assertRaises(AuditError): check_triple(out,raw)
+        for bad in (dict(raw,cause_id=493),dict(raw,lower=-58),dict(raw,fips="04027"),dict(raw,year=2018)):
+            with self.assertRaises(AuditError): reviewed_interval_fidelity(out,bad)
+        with self.assertRaises(AuditError): reviewed_interval_fidelity(dict(out,lower=0),raw)
+        for bad in (out,dict(out,lower=None),dict(out,lower=float("nan")),dict(out,lower=115),{"yll_rate":1}):
+            frame=pd.DataFrame([bad])
+            self.assertIsNotNone(yll_interval_issue(frame))
+            with self.assertRaises(ConstraintViolation):
+                review_observations(SimpleNamespace(source_function="get_top_causes", data=frame, parameters={}))
+        valid=pd.DataFrame([dict(out,lower=0)])
+        self.assertIsNone(yll_interval_issue(valid))
+        self.assertIn("source_coverage",review_observations(SimpleNamespace(source_function="get_top_causes",data=valid,parameters={})))
+
+    def test_composite_geography_distinguishes_reviewed_alias_from_duplicate(self):
+        yuma=dict(location_id=94063,fips="04027")
+        alias=dict(location_id=94063,fips="04012")
+        nation=dict(location_id=102,fips=None)
+        self.assertEqual(set(geographic_index([yuma,alias,nation])),{(94063,"04027"),(94063,"04012"),(102,"USA")})
+        with self.assertRaises(AuditError): geographic_index([yuma,dict(yuma)])
+        with self.assertRaises(SampleError): geographic_index([dict(nation,fips="04027")])
 
     def test_production_and_same_input_refused(self):
         with tempfile.TemporaryDirectory() as td:

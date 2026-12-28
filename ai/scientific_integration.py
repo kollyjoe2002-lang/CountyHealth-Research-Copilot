@@ -9,6 +9,7 @@ import re
 
 
 from ai.constraint_contract import ConstraintViolation
+from ai.scientific_safety import yll_interval_issue, COUNTY_RECORD_WARNING
 from ai.conversation_contracts import FailureReason as R
 from ai.coverage_contract import (
     CountyCell, CountyKey, CountyScope, CoverageError, CoverageStatus,
@@ -115,6 +116,10 @@ def review_observations(item):
     fn, df, p = item.source_function, item.data, item.parameters
     if fn == "get_county_cause_record":
         return _snapshot(df)
+    if fn == "get_top_causes":
+        issue = yll_interval_issue(df)
+        if issue:
+            _stop(issue)
     status = {"source_lineage": "not projected; scientific identity unverified"}
     if fn == "get_cause_trend":
         years = set(range(int(p["first_year"]), int(p["last_year"]) + 1))
@@ -127,6 +132,7 @@ def review_observations(item):
     elif fn in {"get_county_ranking", "get_county_disparity_ranking",
                 "get_places_ihme_demographic_disparity_context", "get_places_ihme_rurality_comparison"}:
         status.update(source_coverage="returned eligible observations only; geographic universe not certified")
+        status["geographic_independence"] = COUNTY_RECORD_WARNING
         if "counties_with_estimate" in df:
             counts = df.counties_with_estimate.dropna().unique()
             status["warehouse_rank_denominator"] = (str(counts[0]) if len(counts) == 1

@@ -53,7 +53,9 @@ st.set_page_config(
     layout="wide",
 )
 
+from ai.scientific_safety import COUNTY_RECORD_WARNING
 st.title("Disparity Finder")
+st.caption(COUNTY_RECORD_WARNING)
 st.caption("IHME attribution, rate unit scale and dataset version remain unknown pending source/import provenance.")
 
 st.caption(

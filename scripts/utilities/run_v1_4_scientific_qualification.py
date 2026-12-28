@@ -102,7 +102,7 @@ def main():
     result["case_counts"]=counts
     observations_ok=(result.get("sample_concordance") or {}).get("status")=="PASS" and counts=={"PASS":13,"FAIL":0}
     result["sample_audit_passed"]=bool(observations_ok and result["inputs_unchanged"] and result["candidate_unchanged"] and "execution_error_class" not in result)
-    result["classification"]="SAMPLED NUMERICAL AND MISSINGNESS CONCORDANCE PASSED; NOT RELEASE QUALIFIED" if result["sample_audit_passed"] else "SCIENTIFIC SAMPLE AUDIT FAILED; NOT RELEASE QUALIFIED"
+    result["classification"]="SAMPLED LINEAGE AND MISSINGNESS CONCORDANCE PASSED WITH REVIEWED LIMITATIONS; NOT RELEASE QUALIFIED" if result["sample_audit_passed"] else "SCIENTIFIC SAMPLE AUDIT FAILED; NOT RELEASE QUALIFIED"
     with o.open("x",encoding="utf-8") as stream:
         json.dump(result,stream,indent=2,allow_nan=False)
     print(result["classification"])
