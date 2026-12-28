@@ -1,0 +1,21 @@
+name: EpiCounty V1.4 Packet 3 coverage contract
+on:
+  push:
+    branches: ['feature/v1.4-coverage-comparability']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coverage-contract:
+    if: github.ref == 'refs/heads/feature/v1.4-coverage-comparability'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.15'
+      - run: python scripts/utilities/check_v1_4_provenance_registry.py
+      - run: python scripts/utilities/check_v1_4_coverage_contract.py
