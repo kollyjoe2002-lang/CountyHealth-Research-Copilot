@@ -28,13 +28,15 @@ def build_interpretation_input(
             "The evidence bundle produced no structured claims."
         )
 
+    from ai.evidence_integrity import is_partial
+    context = dict(bundle.context)
+    if is_partial(bundle):
+        context["profile_partial"] = True
     return InterpretationInput(
         question=bundle.question,
         intent=bundle.intent,
         claims=claims,
-        context=dict(
-            bundle.context
-        ),
+        context=context,
         warnings=list(
             bundle.warnings
         ),

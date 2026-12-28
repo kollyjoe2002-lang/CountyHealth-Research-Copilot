@@ -836,6 +836,10 @@ def build_docx_document(
             )
         )
 
+        if item.withheld is not None:
+            document.add_paragraph(item.withheld.reason)
+            continue
+
         if item_note:
             document.add_paragraph(
                 item_note

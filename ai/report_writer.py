@@ -38,6 +38,9 @@ def _report_title(
 def _methods_text(
     bundle: EvidenceBundle,
 ) -> str:
+    from ai.evidence_integrity import is_partial
+    if is_partial(bundle):
+        return "The independent BMI component was checked for complete, ordered source-reported estimates and intervals. Cause components were withheld; source coverage is not certified."
     if bundle.context.get("multidimensional"):
         text = "Read-only deterministic IHME analysis with explicit population filters. Attribution and rate unit scale remain unknown."
         if bundle.context["interpreted_query"]["query"]["geography"]["classification_year"] is not None:
@@ -291,6 +294,11 @@ def _limitations(
             "they do not certify completeness, measurement definitions or comparability."
         )
 
+    from ai.evidence_integrity import is_partial
+    if is_partial(bundle):
+        from ai.scientific_safety import PARTIAL_PROFILE
+        limitations.append(PARTIAL_PROFILE)
+        limitations.extend(i.withheld.reason for i in bundle.items if i.withheld is not None)
     return limitations
 
 
@@ -315,6 +323,11 @@ def write_research_report(
     executive_summary = " ".join(
         findings[:3]
     )
+
+    from ai.evidence_integrity import is_partial
+    if is_partial(bundle):
+        from ai.scientific_safety import PARTIAL_PROFILE
+        executive_summary = PARTIAL_PROFILE + " " + executive_summary
 
     return ResearchReport(
         title=_report_title(bundle),

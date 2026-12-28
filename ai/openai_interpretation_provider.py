@@ -272,6 +272,7 @@ For demographic_disparity (including PLACES_IHME), use an extractive narrative:
   claim if discussing unknown units/attribution. Preserve all limitations exactly.
 - A claim about counties with complete or matched evidence is about those
   counties, not people, individual risk, or all counties in the country.
+For profile_partial=true, use only verbatim supplied claim texts, joined by a single space in cited order. The direct answer MUST include the full profile.context claim, including the exact partial-profile notice, and a BMI claim. Every interpretation statement must be verbatim. Return no follow-up questions, no additional warnings or limitations, and preserve every supplied limitation.
 All output remains subject to structural, deterministic and independent model
 entailment validation; unsupported content must never be returned as fact.
 12. PLACES history consists of separate modeled observations. State values

@@ -383,7 +383,8 @@ def execute_plan(
         ),
     )
     if plan.constraint_contract is not None:
-        from ai.evidence_integrity import issue_receipt
+        from ai.evidence_integrity import issue_receipt, prepare_profile
         bundle.receipt_required = True
+        prepare_profile(plan, bundle)
         bundle.receipt = issue_receipt(plan, bundle)
     return bundle

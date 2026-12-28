@@ -5,7 +5,8 @@ cryptographic attestation of the warehouse or scientific validity. Only
 projected row identities are observed; SQL-enforced population bases remain
 certified route properties, not independently observed demographics.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import re
 from hashlib import sha256
 import json
 import pandas as pd
@@ -36,7 +37,7 @@ def range_values(frame, column, params):
         stop("Returned years fall outside the executed interval.")
 
 
-def inspect_item(item):
+def _inspect_identity(item):
     f, p, df = item.source_function, item.parameters, item.data
     if not isinstance(df, pd.DataFrame) or df.columns.duplicated().any():
         stop("Invalid evidence table.")
@@ -130,9 +131,95 @@ def inspect_item(item):
         for source, col in (("places", "places_measure_id"), ("ihme", "ihme_cause_id")):
             observed[col] = str(p[col])
             observed[source+"_observed_years"] = ", ".join(map(str, sorted(df.loc[df[source+"_available"], "analysis_year"].unique())))
+    return observed
+
+
+def inspect_item(item):
+    if item.withheld is not None:
+        stop("Withheld evidence requires a verified partial-profile contract.")
+    observed = _inspect_identity(item)
     from ai.scientific_integration import review_observations
     observed.update(review_observations(item))
     return tuple(sorted(observed.items()))
+
+
+_PROFILE = ("get_bmi_summary", "get_top_causes", "get_long_term_change")
+
+
+def prepare_profile(plan, bundle):
+    """Withhold whole dependent components, only for the exact profile route."""
+    from ai.models import WithheldComponent
+    from ai.scientific_safety import yll_interval_issue, bmi_interval_issue, LONG_TERM_WITHHELD, PARTIAL_PROFILE
+    if plan.constraint_contract.intent != "county_profile":
+        return
+    if tuple(i.source_function for i in bundle.items) != _PROFILE:
+        stop("Unexpected profile route.")
+    if [(i.source_function, i.parameters) for i in bundle.items] != _expected_items(plan):
+        stop("Profile route parameters differ from executed plan.")
+    if any(i.withheld is not None for i in bundle.items):
+        stop("Unexpected pre-existing withholding.")
+    bmi, top, change = bundle.items
+    issue = yll_interval_issue(top.data)
+    if not issue:
+        return
+    # Only an actual finite ordered negative lower bound qualifies for partial
+    # presentation. Missing bounds, malformed rows and other violations fail closed.
+    import math
+    if not {"yll_rate", "lower", "upper"} <= set(top.data):
+        stop(issue)
+    negative = False
+    for v, lo, hi in top.data[["yll_rate", "lower", "upper"]].itertuples(index=False, name=None):
+        try:
+            if any(isinstance(x, (bool, str)) for x in (v, lo, hi)) or not all(math.isfinite(x) for x in (v, lo, hi)) or not lo <= v <= hi or v < 0:
+                stop(issue)
+            negative |= lo < 0
+        except (TypeError, ValueError, OverflowError):
+            stop(issue)
+    if not negative:
+        stop(issue)
+    identities = [_inspect_identity(i) for i in bundle.items]
+    if bmi_interval_issue(bmi.data):
+        stop(bmi_interval_issue(bmi.data))
+    inspect_item(bmi)
+    for index, reason in ((1, issue), (2, LONG_TERM_WITHHELD)):
+        item = bundle.items[index]
+        digest = sha256(_canonical((list(item.data.columns), list(map(str,item.data.dtypes)),
+                        pd.util.hash_pandas_object(item.data,index=True).tolist())).encode()).hexdigest()
+        marker = WithheldComponent(reason, len(item.data), digest, tuple(sorted(identities[index].items())))
+        bundle.items[index] = replace(item, data=pd.DataFrame(), interpretation_note="", withheld=marker)
+    bundle.warnings.append(PARTIAL_PROFILE)
+
+
+def is_partial(bundle):
+    return any(i.withheld is not None for i in bundle.items)
+
+
+def _inspect_bundle(bundle, contract):
+    if not is_partial(bundle):
+        return tuple((i.source_function, inspect_item(i)) for i in bundle.items)
+    from ai.models import WithheldComponent
+    from ai.scientific_safety import INTERVAL_WARNING, LONG_TERM_WITHHELD, PARTIAL_PROFILE, bmi_interval_issue
+    if (contract.intent != "county_profile" or tuple(i.source_function for i in bundle.items) != _PROFILE
+            or tuple(contract.route) != _PROFILE or PARTIAL_PROFILE not in bundle.warnings):
+        stop("Partial evidence is outside its approved route.")
+    bmi, top, change = bundle.items
+    if bmi.withheld is not None or bmi_interval_issue(bmi.data):
+        stop("Partial profile has no qualified independent BMI component.")
+    result = [(bmi.source_function, inspect_item(bmi))]
+    for item, reason in ((top, INTERVAL_WARNING), (change, LONG_TERM_WITHHELD)):
+        marker = item.withheld
+        if (not isinstance(marker, WithheldComponent) or marker.reason != reason
+                or not isinstance(item.data, pd.DataFrame) or item.data.shape != (0, 0)
+                or marker.rows < 1 or not re.fullmatch(r"[0-9a-f]{64}", marker.digest)):
+            stop("Invalid withheld component.")
+        identity = dict(marker.identity)
+        if (identity.get("fips") != str(item.parameters["fips"])
+                or identity.get("returned_rows") != str(marker.rows)
+                or ("year" in item.parameters and identity.get("year") != str(item.parameters["year"]))):
+            stop("Withheld component identity differs from route.")
+        result.append((item.source_function, tuple(sorted({**identity, "presentation": "WITHHELD",
+            "reason": reason, "raw_digest": marker.digest}.items()))))
+    return tuple(result)
 
 
 def _canonical(value):
@@ -145,7 +232,7 @@ def fingerprint(bundle):
     for item in bundle.items:
         df = item.data
         h.update(_canonical((item.source_function, item.parameters, item.title, item.evidence_type,
-                             item.interpretation_note, list(df.columns), list(map(str, df.dtypes)),
+                             item.interpretation_note, item.withheld, list(df.columns), list(map(str, df.dtypes)),
                              list(df.index.names), str(df.index.dtype))).encode())
         h.update(pd.util.hash_pandas_object(df, index=True).values.tobytes())
     return h.hexdigest()
@@ -163,13 +250,13 @@ class EvidenceReceipt:
     @property
     def title(self):
         values = dict(self.executed)
-        return " | ".join(v for v in (values["Operation"], values["Source"], values.get("County", values.get("County FIPS")),
+        return ("Partial — " if values.get("Completeness") == "PARTIAL" else "") + " | ".join(v for v in (values["Operation"], values["Source"], values.get("County", values.get("County FIPS")),
                                      values.get("Cause", values.get("Cause ID")), values.get("Measure", values.get("Measure ID")),
                                      values.get("Group A"), values.get("Group B"), values.get("Period")) if v)
 
     def lines(self):
         return tuple(f"{k}: {v}" for k,v in self.executed) + tuple(
-            f"{fn} — observed " + "; ".join(f"{k}={v}" for k,v in values)
+            f"{fn} — " + ("withheld " if dict(values).get("presentation") == "WITHHELD" else "observed ") + "; ".join(f"{k}={v}" for k,v in values)
             for fn, values in self.observations)
 
 
@@ -191,7 +278,7 @@ def issue_receipt(plan, bundle):
         stop("Bundle identity differs from executed plan.")
     if [(i.source_function, i.parameters) for i in bundle.items] != _expected_items(plan):
         stop("Returned evidence route or parameters differ from executed plan.")
-    observations = tuple((i.source_function, inspect_item(i)) for i in bundle.items)
+    observations = _inspect_bundle(bundle, c)
     ids = dict(c.resolved_ids)
     for key, name in (("year", "year"), ("measurement_year", "year"), ("ihme_year", "year"),
                       ("places_measurement_year", "year"), ("first_year", "first_year"),
@@ -203,6 +290,7 @@ def issue_receipt(plan, bundle):
                  if c.intent == "trend_comparison" and c.source == "PLACES_IHME"
                  else c.intent.replace("_", " ").title())
     executed = [("Operation", operation), ("Source", c.source), ("Period", period)]
+    if is_partial(bundle): executed.append(("Completeness", "PARTIAL"))
     for id_name, label in (("county","County FIPS"), ("cause","Cause ID"), ("measure","Measure ID"),
                            ("group_a","Group A ID"), ("group_b","Group B ID")):
         if id_name in ids: executed.append((label, str(ids[id_name])))
@@ -234,7 +322,7 @@ def issue_receipt(plan, bundle):
 def verify_receipt(bundle, plan=None, *, required=False):
     receipt = bundle.receipt
     if receipt is None:
-        if required or bundle.receipt_required: stop("Required evidence receipt is absent.")
+        if required or bundle.receipt_required or is_partial(bundle): stop("Required evidence receipt is absent.")
         return
     if not isinstance(receipt, EvidenceReceipt):
         stop("Invalid evidence receipt.")
@@ -243,7 +331,7 @@ def verify_receipt(bundle, plan=None, *, required=False):
             stop("Evidence receipt does not match the executed plan.")
     elif receipt.digest != sha256(_canonical((fingerprint(bundle), receipt.contract, receipt.executed, receipt.observations)).encode()).hexdigest() or receipt.amended_request != bundle.question.raw_text or receipt.requested != (receipt.contract.original_question or bundle.question.raw_text) or receipt.contract.intent != bundle.intent.value:
         stop("Evidence changed after verification.")
-    if receipt.observations != tuple((i.source_function, inspect_item(i)) for i in bundle.items):
+    if receipt.observations != _inspect_bundle(bundle, receipt.contract):
         stop("Returned observations changed after verification.")
 
 def interpretation_digest(bundle, interpretation_input, result):

@@ -1612,6 +1612,10 @@ def build_evidence_claims(
         else:
             context_text += "."
 
+        from ai.evidence_integrity import is_partial
+        if is_partial(bundle):
+            from ai.scientific_safety import PARTIAL_PROFILE
+            context_text += " " + PARTIAL_PROFILE
         context_claims.append(
             EvidenceClaim(
                 claim_id="profile.context",

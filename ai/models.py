@@ -145,6 +145,14 @@ class AnalysisPlan:
     constraint_contract: ConstraintContract | None = None
 
 
+@dataclass(frozen=True)
+class WithheldComponent:
+    reason: str
+    rows: int
+    digest: str
+    identity: tuple[tuple[str, str], ...]
+
+
 @dataclass
 class EvidenceItem:
     evidence_type: str
@@ -153,6 +161,7 @@ class EvidenceItem:
     source_function: str
     parameters: dict[str, Any]
     interpretation_note: str = ""
+    withheld: WithheldComponent | None = None
 
 
 @dataclass

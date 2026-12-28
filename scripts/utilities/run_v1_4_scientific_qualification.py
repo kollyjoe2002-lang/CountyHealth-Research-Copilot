@@ -16,7 +16,7 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from scripts.utilities.qualification_contract import candidate_identity,runtime_identity,source_fingerprint
-from scripts.utilities.v1_4_lineage_audit import run_case_matrix,source_reference
+from scripts.utilities.v1_4_lineage_audit import run_case_matrix,source_reference,profile_interval_scope
 
 APPROVED_PACKET5="e61188734ce57be5bfb193ea55657457c21ec883"
 PRODUCTION=Path("/home/ssm-user/CountyHealth-Research-Copilot/database/countyhealth.duckdb")
@@ -85,6 +85,7 @@ def main():
                     from scripts.utilities.v1_4_lineage_audit import AuditError
                     result["sample_concordance"]={"status":"FAIL","reason":str(exc) if isinstance(exc,AuditError) else type(exc).__name__}
                 result["cases"]=run_case_matrix(conn)
+                result["profile_interval_scope"]=profile_interval_scope(conn)
     except Exception as exc:
         result["execution_error_class"]=type(exc).__name__
     try:
@@ -100,7 +101,7 @@ def main():
     cases=result["cases"]
     counts={s:sum(c["status"]==s for c in cases) for s in ("PASS","FAIL")}
     result["case_counts"]=counts
-    observations_ok=(result.get("sample_concordance") or {}).get("status")=="PASS" and counts=={"PASS":13,"FAIL":0}
+    observations_ok=(result.get("sample_concordance") or {}).get("status")=="PASS" and counts=={"PASS":13,"FAIL":0} and (result.get("profile_interval_scope") or {}).get("status")=="PASS"
     result["sample_audit_passed"]=bool(observations_ok and result["inputs_unchanged"] and result["candidate_unchanged"] and "execution_error_class" not in result)
     result["classification"]="SAMPLED LINEAGE AND MISSINGNESS CONCORDANCE PASSED WITH REVIEWED LIMITATIONS; NOT RELEASE QUALIFIED" if result["sample_audit_passed"] else "SCIENTIFIC SAMPLE AUDIT FAILED; NOT RELEASE QUALIFIED"
     with o.open("x",encoding="utf-8") as stream:

@@ -35,3 +35,34 @@ def yll_interval_issue(frame):
         except (TypeError, ValueError, OverflowError):
             return INTERVAL_WARNING
     return None
+
+LONG_TERM_WITHHELD = (
+    "Long-term cause change withheld: the related profile cause evidence "
+    "has an unqualified interval and endpoint uncertainty is not projected."
+)
+PARTIAL_PROFILE = (
+    "Partial county profile: only BMI indicators are presented. "
+    "The entire leading-cause and long-term cause-change components are withheld; "
+    "no replacement ranking, clipped interval or cause-change assertion is provided."
+)
+
+
+def bmi_interval_issue(frame):
+    """Strict validation of the independent BMI component for partial disclosure."""
+    columns = {"metric", "value", "lower", "upper"}
+    warning = "BMI indicators withheld: the independent component is incomplete or invalid."
+    if not columns <= set(frame) or len(frame) != 3:
+        return warning
+    if set(frame.metric) != {"mean bmi", "obesity", "overweight"}:
+        return warning
+    for metric, v, lo, hi in frame[["metric", "value", "lower", "upper"]].itertuples(index=False, name=None):
+        try:
+            if any(isinstance(x, (bool, str)) for x in (v, lo, hi)):
+                return warning
+            if not all(isfinite(float(x)) for x in (v, lo, hi)) or not 0 <= lo <= v <= hi:
+                return warning
+            if metric != "mean bmi" and hi > 1:
+                return warning
+        except (TypeError, ValueError, OverflowError):
+            return warning
+    return None

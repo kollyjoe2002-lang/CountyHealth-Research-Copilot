@@ -101,4 +101,18 @@ def validate_interpretation_result(
             f"{sorted(missing_limitations)}."
         )
 
+    if interpretation_input.context.get("profile_partial"):
+        from ai.scientific_safety import PARTIAL_PROFILE
+        claims = {c.claim_id: c.text for c in interpretation_input.claims}
+        allowed = {"profile.context", "profile.mean_bmi", "profile.obesity_prevalence",
+                   "profile.overweight_prevalence", "source.ihme_provenance"}
+        if not set(claims) <= allowed:
+            raise InterpretationValidationError("Unexpected claim in partial profile.")
+        if PARTIAL_PROFILE not in result.direct_answer.text or "profile.context" not in result.direct_answer.supporting_claim_ids:
+            raise InterpretationValidationError("Partial profile direct answer must explicitly preserve its scope.")
+        for statement in [result.direct_answer, *result.interpretation]:
+            if statement.text != " ".join(claims[k] for k in statement.supporting_claim_ids):
+                raise InterpretationValidationError("Partial profile requires verbatim supported claims.")
+        if result.follow_up_questions or not set(result.warnings) <= set(interpretation_input.warnings) or not set(result.limitations) <= set(interpretation_input.limitations):
+            raise InterpretationValidationError("Partial profile cannot add unverified narrative material.")
     return result

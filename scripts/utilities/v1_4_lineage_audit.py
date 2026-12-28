@@ -221,7 +221,7 @@ def reviewed_interval_fidelity(row, raw):
     return {"scientific_interpretation":"BLOCKED","source_fidelity":"PASS",
             "source_cell":dict(REVIEWED_INTERVAL_IDENTITY),"source_values":list(REVIEWED_INTERVAL_VALUES),
             "evidence":"operator original CSV diagnostic; no independent file digest for this extra observation",
-            "presentation":"whole top-causes section/report withheld; no clipping or removal"}
+            "presentation":"whole top-causes component withheld; no clipping or removal"}
 
 
 def source_reference(conn, report):
@@ -567,3 +567,33 @@ def run_case_matrix(conn):
             results.append(dict(case=name,status=status,reason=reason,matched_records=a.matched,
                                 source_partition_states=sorted(a.partitions),diagnostics=a.diagnostics,seconds=round(perf_counter()-tick,3)))
         return results
+
+def profile_interval_scope(conn):
+    """Count actual top-ten route rows (not independent source locations)."""
+    rows = records(conn, """
+        WITH ranked AS (
+            SELECT r.fips, r.year, r.cause_id, r.yll_rate, r.lower, r.upper,
+                   ROW_NUMBER() OVER (PARTITION BY r.fips, r.year
+                       ORDER BY r.yll_rate DESC, r.cause_name, r.cause_id) AS pos
+            FROM analytics.vw_county_rankings_display r
+            JOIN analytics.dim_cause c ON r.cause_id=c.cause_id
+            WHERE c.include_in_top_cause_ranking=TRUE
+        ), profile AS (
+            SELECT fips, year, COUNT(*) AS rows,
+                   COUNT(*) FILTER (WHERE yll_rate IS NULL OR lower IS NULL OR upper IS NULL
+                        OR NOT isfinite(yll_rate) OR NOT isfinite(lower) OR NOT isfinite(upper)
+                        OR yll_rate < 0 OR lower > yll_rate OR upper < yll_rate) AS other_invalid,
+                   COUNT(*) FILTER (WHERE isfinite(yll_rate) AND isfinite(lower) AND isfinite(upper)
+                        AND lower < 0 AND yll_rate >= 0 AND lower <= yll_rate AND yll_rate <= upper) AS signed
+            FROM ranked WHERE pos<=10 GROUP BY fips, year
+        )
+        SELECT year, COUNT(*) AS returned_county_profiles,
+            SUM(rows)::BIGINT AS top_cause_rows,
+            COUNT(*) FILTER (WHERE signed>0) AS profiles_with_signed_bounds,
+            COUNT(*) FILTER (WHERE other_invalid>0) AS profiles_with_other_invalid_bounds,
+            COUNT(*) FILTER (WHERE signed>0 AND other_invalid=0) AS profiles_eligible_for_bmi_check
+        FROM profile GROUP BY year ORDER BY year
+    """)
+    need(bool(rows), "No profile scope observations")
+    return {"status":"PASS", "coverage":"returned county-year top-ten routes, not independent source locations or external universe",
+            "annual_counts":rows}

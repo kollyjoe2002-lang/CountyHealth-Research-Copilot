@@ -11,7 +11,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 
-from ai.scientific_safety import yll_interval_issue, COUNTY_RECORD_WARNING
+from ai.scientific_safety import yll_interval_issue, COUNTY_RECORD_WARNING, bmi_interval_issue, LONG_TERM_WITHHELD, PARTIAL_PROFILE
 
 from data_access import (  # noqa: E402
     get_bmi_summary,
@@ -123,10 +123,13 @@ bmi = get_bmi_summary(
     year=int(selected_year),
 )
 
+bmi_issue = bmi_interval_issue(bmi)
 if bmi.empty:
     st.warning(
         "No BMI estimates are available for the selected county and year."
     )
+elif bmi_issue:
+    st.warning(bmi_issue)
 else:
     bmi_lookup = {
         str(row.metric).strip().lower(): row
@@ -214,6 +217,8 @@ top_causes = get_top_causes(
 
 top_causes_issue = yll_interval_issue(top_causes)
 if top_causes_issue:
+    if not bmi_issue:
+        st.warning(PARTIAL_PROFILE)
     st.warning(top_causes_issue)
 elif top_causes.empty:
     st.warning(
@@ -571,7 +576,9 @@ st.caption(
 
 long_term = get_long_term_change(fips)
 
-if long_term.empty:
+if top_causes_issue:
+    st.warning(LONG_TERM_WITHHELD)
+elif long_term.empty:
     st.warning(
         "No long-term change estimates are available for the selected county."
     )

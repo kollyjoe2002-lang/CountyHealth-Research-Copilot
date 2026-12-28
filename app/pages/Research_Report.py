@@ -433,6 +433,10 @@ def display_evidence() -> None:
                     "No parameters."
                 )
 
+            if item.withheld is not None:
+                st.warning(item.withheld.reason)
+                continue
+
             if item.interpretation_note and narrative_is_safe(item.interpretation_note):
                 st.write(
                     f"**Purpose:** "

@@ -370,5 +370,7 @@ class Integrity(unittest.TestCase):
             with self.assertRaises(ConstraintViolation): fn(bundle)
 
 
+from scripts.utilities.test_partial_profile_contract import PartialProfile
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

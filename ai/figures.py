@@ -22,6 +22,8 @@ def _find_dataframe(
     """
     for item in bundle.items:
         if item.source_function == source_function:
+            if item.withheld is not None:
+                raise FigureGenerationError(item.withheld.reason)
             if not isinstance(
                 item.data,
                 pd.DataFrame,
