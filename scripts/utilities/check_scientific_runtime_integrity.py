@@ -247,6 +247,7 @@ class ScientificChecks(unittest.TestCase):
         from ai.conversation_contracts import FailureReason
         from scripts.utilities.check_v1_4_temporal_constraint_safety import PROMPT, places
         parser = Mock()
+        parser.merge_conflict = False
         # Reproduce the deployed false mapping even when the model omits the role.
         parser.parse.return_value = places(PROMPT, requested_temporal_role=None)
         for conversation_mode in (False, True):

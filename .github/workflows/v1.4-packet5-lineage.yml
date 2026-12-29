@@ -20,6 +20,7 @@ jobs:
           python-version: '3.11.15'
       - run: python -m pip install -r requirements.txt
       - run: python scripts/utilities/check_v1_4_temporal_constraint_safety.py
+      - run: python scripts/utilities/check_scientific_runtime_integrity.py
       - run: python scripts/utilities/check_v1_4_release_qualification_remediation.py
       - run: python scripts/utilities/check_v1_4_scientific_presentation.py
       - run: python scripts/utilities/check_v1_4_attribution_lineage.py
