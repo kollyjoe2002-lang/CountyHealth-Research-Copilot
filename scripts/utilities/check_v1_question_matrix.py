@@ -2,11 +2,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+from unittest.mock import patch
+
+from ai.executor import execute_plan
+from ai.conversation_contracts import FailureReason
+from scripts.utilities.release_qualification_expectations import (
+    SIGNED_CASES, ExecutionTrace, assert_signed_rejection, verify_signed_warehouse,
+)
 
 from ai.openai_semantic_parser import OpenAISemanticParser
 
 from ai.research_assistant import (
-    answer_research_question,
+    run_research_assistant,
 )
 
 
@@ -421,87 +428,46 @@ def run_case(
 ) -> tuple[bool, str]:
     parser = RecordingParser()
     try:
-        (
-            interpretation_input,
-            interpretation,
-        ) = answer_research_question(
-            case.question, semantic_parser=parser
-        )
+        spec = SIGNED_CASES.get(case.case_id)
+        if spec is not None:
+            trace = ExecutionTrace(execute_plan)
+            with patch("ai.research_assistant.execute_plan", side_effect=trace.execute):
+                outcome = run_research_assistant(case.question, semantic_parser=parser)
+            assert_signed_rejection(outcome, trace, spec, case.expected_intent)
+            signed = verify_signed_warehouse(spec)
+            return True, (f"SCIENTIFIC WITHHOLDING — {case.case_id}; "
+                          f"{signed}/{spec.rows} signed intervals; raw warehouse concordance PASS; "
+                          "no interpretation or evidence released")
 
-        actual_intent = (
-            interpretation_input.intent.value
-        )
-
+        outcome = run_research_assistant(case.question, semantic_parser=parser)
         if not case.should_pass:
-            return (
-                False,
-                "Expected safe rejection, but the "
-                "question completed successfully "
-                f"with intent {actual_intent!r}.",
-            )
+            assert outcome.status in {"reject", "clarify"}, "Expected a safe rejection"
+            assert isinstance(outcome.failure_reason, FailureReason)
+            assert outcome.failure_reason not in {
+                FailureReason.INFRASTRUCTURE_UNAVAILABLE,
+                FailureReason.EVIDENCE_CONSTRAINT_MISMATCH,
+                FailureReason.STATE_INVALIDATED,
+            }, "Unexpected failure category"
+            assert all(getattr(outcome, field) is None for field in (
+                "evidence_bundle", "interpretation_input", "interpretation_result",
+                "interpretation_digest", "ai_error"))
+            return True, f"SAFE REJECTION — {outcome.failure_reason.value}"
 
-        if (
-            case.expected_intent is not None
-            and actual_intent
-            != case.expected_intent
-        ):
-            return (
-                False,
-                "Intent mismatch: expected "
-                f"{case.expected_intent!r}, got "
-                f"{actual_intent!r}.",
-            )
-
-        if not (
-            interpretation
-            .direct_answer
-            .text
-            .strip()
-        ):
-            return (
-                False,
-                "Validated interpretation contained "
-                "an empty direct answer.",
-            )
-
-        if not (
-            interpretation
-            .direct_answer
-            .supporting_claim_ids
-        ):
-            return (
-                False,
-                "Validated direct answer contained "
-                "no supporting evidence claims.",
-            )
-
-        return (
-            True,
-            (
-                f"PASS — intent={actual_intent}; "
-                f"claims="
-                f"{len(interpretation_input.claims)}"
-            ),
-        )
-
+        assert outcome.status == "answer", "Expected a validated answer"
+        assert outcome.evidence_bundle is not None
+        assert outcome.interpretation_input is not None and outcome.interpretation_result is not None
+        assert outcome.ai_error is None
+        interpretation_input = outcome.interpretation_input
+        interpretation = outcome.interpretation_result
+        actual_intent = interpretation_input.intent.value
+        assert case.expected_intent is None or actual_intent == case.expected_intent, "Intent mismatch"
+        assert interpretation.direct_answer.text.strip(), "Empty direct answer"
+        assert interpretation.direct_answer.supporting_claim_ids, "No supporting evidence claims"
+        return True, f"PASS — intent={actual_intent}; claims={len(interpretation_input.claims)}"
     except Exception as exc:
-        if case.should_pass:
-            return (
-                False,
-                (
-                    "Unexpected rejection: "
-                    f"{type(exc).__name__}: {exc}\n"
-                    + parser.diagnostic()
-                ),
-            )
-
-        return (
-            True,
-            (
-                "SAFE REJECTION — "
-                f"{type(exc).__name__}: {exc}"
-            ),
-        )
+        # Never accept an arbitrary exception or log provider exception payloads.
+        detail = str(exc) if type(exc) is AssertionError else type(exc).__name__
+        return False, f"Validation failed: {detail}\n" + parser.diagnostic()
 
 
 def main() -> None:
@@ -509,6 +475,7 @@ def main() -> None:
 
     passed = 0
     failed = 0
+    scientifically_withheld = 0
 
     category_results: dict[
         str,
@@ -544,6 +511,8 @@ def main() -> None:
 
         if success:
             passed += 1
+            if case.case_id in SIGNED_CASES:
+                scientifically_withheld += 1
             category["passed"] += 1
             print(message)
         else:
@@ -578,6 +547,7 @@ def main() -> None:
     print()
     print("=" * 100)
     print("OVERALL RESULT")
+    print(f"Expected scientific withholding: {scientifically_withheld}/{len(SIGNED_CASES)}")
     print("=" * 100)
 
     print(f"Passed: {passed}")

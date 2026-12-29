@@ -16,6 +16,7 @@ from ai.classifier import classify_question  # noqa: E402
 from ai.executor import execute_plan  # noqa: E402
 from ai.planner import build_analysis_plan  # noqa: E402
 from ai.resolver import resolve_plan  # noqa: E402
+from scripts.utilities.release_qualification_expectations import PROFILE_QUESTION, assert_partial_profile
 
 
 TEST_CASES = [
@@ -130,6 +131,8 @@ def main() -> None:
                 f"received {sorted(actual_source_functions)}."
             )
 
+        withheld = (assert_partial_profile(bundle, resolved_plan)
+                    if question == PROFILE_QUESTION else frozenset())
         for item in bundle.items:
             print(
                 f"  - {item.title} "
@@ -147,7 +150,10 @@ def main() -> None:
                     f"{len(item.data.columns)}"
                 )
 
-                if item.data.empty:
+                if item.source_function in withheld:
+                    assert item.data.shape == (0, 0)
+                    print("    Expected verified scientific withholding: PASS")
+                elif item.data.empty:
                     raise AssertionError(
                         f"Evidence item "
                         f"'{item.title}' is empty."

@@ -20,6 +20,7 @@ from ai.planner import build_analysis_plan
 from ai.report_writer import write_research_report
 from ai.resolver import resolve_plan
 from ai.validation import validate_question
+from scripts.utilities.release_qualification_expectations import assert_partial_profile, assert_withheld_figure, assert_partial_export
 
 
 QUESTIONS = [
@@ -298,37 +299,43 @@ def run_case(
         question
     )
 
-    figure = build_evidence_figure(
-        evidence
-    )
-
-    if figure is None:
-        raise AssertionError(
-            f"{case_name}: figure builder returned None."
+    if case_name == "profile":
+        assert_partial_profile(evidence)
+        assert_withheld_figure(build_evidence_figure, evidence)
+        assert_withheld_figure(export_evidence_figure_png, evidence)
+        print("Partial profile figure and PNG withheld: PASS")
+    else:
+        figure = build_evidence_figure(
+            evidence
         )
 
-    if not figure.axes:
-        raise AssertionError(
-            f"{case_name}: figure had no axes."
+        if figure is None:
+            raise AssertionError(
+                f"{case_name}: figure builder returned None."
+            )
+
+        if not figure.axes:
+            raise AssertionError(
+                f"{case_name}: figure had no axes."
+            )
+
+        print(
+            "Figure object: PASS"
         )
 
-    print(
-        "Figure object: PASS"
-    )
+        png_bytes = export_evidence_figure_png(
+            evidence
+        )
 
-    png_bytes = export_evidence_figure_png(
-        evidence
-    )
+        assert_png(
+            png_bytes,
+            case_name,
+        )
 
-    assert_png(
-        png_bytes,
-        case_name,
-    )
-
-    print(
-        f"PNG export: PASS "
-        f"({len(png_bytes):,} bytes)"
-    )
+        print(
+            f"PNG export: PASS "
+            f"({len(png_bytes):,} bytes)"
+        )
 
     markdown_bytes = export_markdown_bytes(
         report
@@ -361,6 +368,12 @@ def run_case(
         f"DOCX export: PASS "
         f"({len(docx_bytes):,} bytes)"
     )
+
+    if case_name == "profile":
+        with ZipFile(BytesIO(docx_bytes)) as archive:
+            has_media = any(name.startswith("word/media/") for name in archive.namelist())
+        assert_partial_export(evidence, report, markdown_bytes.decode("utf-8"),
+                              extract_docx_text(docx_bytes), has_media=has_media)
 
     markdown_filename = (
         default_report_filename(

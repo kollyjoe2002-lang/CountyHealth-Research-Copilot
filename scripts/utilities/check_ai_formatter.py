@@ -17,6 +17,7 @@ from ai.executor import execute_plan
 from ai.formatter import format_evidence_table, table_caption
 from ai.planner import build_analysis_plan
 from ai.resolver import resolve_plan
+from scripts.utilities.release_qualification_expectations import PROFILE_QUESTION, assert_partial_profile
 # isort: on
 
 
@@ -75,6 +76,8 @@ def main() -> None:
         print("-" * 80)
         print(f"Question: {question}")
 
+        withheld = (assert_partial_profile(evidence, resolved)
+                    if question == PROFILE_QUESTION else frozenset())
         for item in evidence.items:
             if not isinstance(
                 item.data,
@@ -127,7 +130,10 @@ def main() -> None:
                     f"expected at most {maximum_columns}."
                 )
 
-            if formatted.empty:
+            if item.source_function in withheld:
+                assert formatted.shape == (0, 0)
+                print("Verified withheld table remains empty: PASS")
+            elif formatted.empty:
                 raise AssertionError(
                     f"{item.source_function} returned "
                     "an empty formatted table."

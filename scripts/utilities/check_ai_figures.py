@@ -14,6 +14,7 @@ from ai.executor import execute_plan
 from ai.figures import build_evidence_figure, export_evidence_figure_png
 from ai.planner import build_analysis_plan
 from ai.resolver import resolve_plan
+from scripts.utilities.release_qualification_expectations import PROFILE_QUESTION, assert_partial_profile, assert_withheld_figure
 
 
 
@@ -56,6 +57,13 @@ def main() -> None:
         evidence = execute_plan(
             resolved
         )
+
+        if question == PROFILE_QUESTION:
+            assert_partial_profile(evidence, resolved)
+            assert_withheld_figure(build_evidence_figure, evidence)
+            assert_withheld_figure(export_evidence_figure_png, evidence)
+            print("Partial profile figure and PNG withheld: PASS")
+            continue
 
         figure = build_evidence_figure(
             evidence

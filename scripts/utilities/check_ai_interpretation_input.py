@@ -6,6 +6,7 @@ from ai.interpreter import build_interpretation_input
 from ai.models import InterpretationInput
 from ai.planner import build_analysis_plan
 from ai.resolver import resolve_plan
+from scripts.utilities.release_qualification_expectations import PROFILE_QUESTION, assert_partial_profile, assert_interpretation_context
 
 
 QUESTIONS = [
@@ -45,6 +46,10 @@ def main() -> None:
             resolved_plan
         )
 
+        partial = text == PROFILE_QUESTION
+        if partial:
+            assert_partial_profile(bundle, resolved_plan)
+        original_context = dict(bundle.context)
         interpretation_input = (
             build_interpretation_input(
                 bundle
@@ -68,10 +73,7 @@ def main() -> None:
             == bundle.intent
         )
 
-        assert (
-            interpretation_input.context
-            == bundle.context
-        )
+        assert_interpretation_context(bundle, interpretation_input, original_context, partial=partial)
 
         assert (
             interpretation_input.warnings
