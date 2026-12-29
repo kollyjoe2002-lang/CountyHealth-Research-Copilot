@@ -87,6 +87,7 @@ class SemanticAnalysisRequest:
     constraint_changes: tuple[str, ...] = ()
     original_question: str | None = None
     requested_attribution: str | None = None
+    requested_temporal_role: str | None = None
 
 
 class RequestPolicyDecision(str, Enum):

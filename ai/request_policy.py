@@ -188,6 +188,8 @@ def apply_request_policy(
     from ai.constraint_contract import ConstraintViolation
     try:
         validate_requested_basis(raw, request.requested_attribution)
+        from ai.temporal_contract import validate_requested_time
+        validate_requested_time(raw, request.requested_temporal_role, request.evidence_domain)
     except ConstraintViolation as exc:
         return _reject(request, str(exc), exc.reason)
     if (re.search(SEX_WORDS, raw, re.I) and re.search(AGE_PATTERN, raw, re.I) and re.search(RURAL_WORDS, raw, re.I)):

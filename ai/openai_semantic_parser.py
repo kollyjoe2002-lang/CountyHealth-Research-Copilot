@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ai.runtime_integrity import make_openai_client, record_event
+from ai.temporal_contract import TEMPORAL_ROLES
 
 import json
 import re
@@ -180,6 +181,10 @@ class OpenAISemanticParser:
                 "geographic_scope": {
                     "type": ["string", "null"],
                 },
+                "requested_temporal_role": {
+                    "type": ["string", "null"],
+                    "enum": list(TEMPORAL_ROLES),
+                },
                 "requested_attribution": {
                     "type": ["string", "null"],
                     "enum": [None, "non_optimal_bmi", "total", "other_risk", "unsupported"],
@@ -217,6 +222,7 @@ class OpenAISemanticParser:
                 "geographic_scope",
                 "evidence_domain",
                 "requested_attribution",
+                "requested_temporal_role",
                 "needs_clarification",
                 "clarification_question",
                 "explanation",
@@ -293,6 +299,8 @@ or PLACES indicators.
 Use "PLACES_IHME" when the user explicitly asks to
 relate, compare, contextualize, or jointly examine
 PLACES prevalence with IHME disease burden.
+
+For requested_temporal_role: use release_year for any requested data release, publication, edition, version or vintage (including latest release and exclusions); never treat its year as an observation/BRFSS measurement year. Use unsupported for other explicit non-observation time selectors or conflicting temporal roles. Use measurement_year for explicit BRFSS measurement years and observation_year for explicitly identified observation years. Use null for ordinary unqualified years or intervals. Preserve any release constraint even when a measurement year is also given.
 
 For requested_attribution, preserve explicit risk-specific or total disease YLL/burden requests:
 non_optimal_bmi for BMI-attributable burden, total for total or all-risk burden,
@@ -560,6 +568,7 @@ PLACES-IHME rurality questions. An understood new shape is NOT executable.
                 ),
                 direction=normalize_direction(intent, parsed["direction"]),
                 requested_attribution=parsed.get("requested_attribution"),
+                requested_temporal_role=parsed.get("requested_temporal_role"),
                 geographic_scope=(
                     normalize_geographic_scope(parsed["geographic_scope"])
                     if parsed.get("multidimensional") is None

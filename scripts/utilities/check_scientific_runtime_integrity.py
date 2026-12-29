@@ -242,6 +242,27 @@ class ScientificChecks(unittest.TestCase):
         self.assertEqual(req.direction, "higher")
         self.assertEqual(apply_request_policy(req).decision.value, "execute")
 
+    def test_release_year_does_not_execute_or_produce_evidence(self):
+        from ai.research_assistant import run_research_assistant
+        from ai.conversation_contracts import FailureReason
+        from scripts.utilities.check_v1_4_temporal_constraint_safety import PROMPT, places
+        parser = Mock()
+        # Reproduce the deployed false mapping even when the model omits the role.
+        parser.parse.return_value = places(PROMPT, requested_temporal_role=None)
+        for conversation_mode in (False, True):
+            with patch("ai.research_assistant.persist_research_telemetry"), patch(
+                    "ai.research_assistant.build_analysis_plan") as planner, patch(
+                    "ai.research_assistant.execute_plan") as executor:
+                outcome = run_research_assistant(PROMPT, semantic_parser=parser,
+                                                 conversation_mode=conversation_mode)
+            self.assertEqual(outcome.status, "reject")
+            self.assertIs(outcome.failure_reason, FailureReason.RELEASE_TIME_CONSTRAINT_UNSUPPORTED)
+            self.assertIsNone(outcome.resolved_plan)
+            self.assertIsNone(outcome.evidence_bundle)
+            self.assertIn("No measurement-year substitute", outcome.conversation_response.text)
+            planner.assert_not_called()
+            executor.assert_not_called()
+
     def test_parser_direction_schema_and_rejection(self):
         from ai.constraint_contract import DIRECTION_SCHEMA_VALUES
         from ai.openai_semantic_parser import OpenAISemanticParser

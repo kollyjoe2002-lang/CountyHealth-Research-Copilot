@@ -21,6 +21,8 @@ def semantic_request_to_classified(
     for candidate in (request, original_request):
         if candidate is not None:
             validate_requested_basis(candidate.question.raw_text, candidate.requested_attribution)
+            from ai.temporal_contract import validate_requested_time
+            validate_requested_time(candidate.question.raw_text, candidate.requested_temporal_role, candidate.evidence_domain)
     entities: dict[str, object] = {}
 
     if request.multidimensional is not None:
@@ -62,6 +64,9 @@ def semantic_request_to_classified(
         ] = list(
             request.demographic_groups
         )
+
+    if request.requested_temporal_role is not None:
+        entities["requested_temporal_role"] = request.requested_temporal_role
 
     if request.requested_attribution is not None:
         entities["requested_attribution"] = request.requested_attribution

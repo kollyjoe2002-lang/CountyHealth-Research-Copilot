@@ -224,10 +224,12 @@ def normalize_direction(intent, direction):
 
 
 def check_constraints(intent, source, raw, county, cause, dimension, groups,
-                      scope, years, direction=None, requested_attribution=None):
+                      scope, years, direction=None, requested_attribution=None, requested_temporal_role=None):
     """Validate material constraint compatibility before defaults/resolution."""
     from ai.attribution_contract import validate_requested_basis
     validate_requested_basis(raw, requested_attribution)
+    from ai.temporal_contract import validate_requested_time
+    validate_requested_time(raw, requested_temporal_role, source)
     route = _route(intent, source)
     bindings = {v for fn in route for v in _PARAMS[fn].values()}
     disparity = "group_a" in bindings
@@ -340,7 +342,7 @@ def check_semantic(request):
     return check_constraints(intent, request.evidence_domain or "IHME", request.question.raw_text,
                              request.county_name, request.cause_name, request.demographic_dimension,
                              request.demographic_groups, request.geographic_scope, years, request.direction,
-                             request.requested_attribution)
+                             request.requested_attribution, request.requested_temporal_role)
 
 
 def contract_for(classified, *, original=None):
@@ -351,7 +353,8 @@ def contract_for(classified, *, original=None):
     county, cause, scope, direction = (e.get(k) for k in
         ("semantic_county_name", "semantic_cause_name", "geographic_scope", "direction"))
     route = check_constraints(intent, source, classified.question.raw_text, county, cause,
-                              dimension, groups, scope, years, direction, e.get("requested_attribution"))
+                              dimension, groups, scope, years, direction, e.get("requested_attribution"),
+                              e.get("requested_temporal_role"))
     from ai.attribution_contract import route_basis
     values = {"source": source, "operation": intent,
               "measure_basis": route_basis(intent, source),
@@ -384,6 +387,9 @@ def contract_for(classified, *, original=None):
         if name == "measure_basis":
             requested = e.get("requested_attribution")
         result.append(Constraint(name, requested, value, "fixed" if name == "measure_basis" else "default" if requested is None else "request", bindings))
+    from ai.temporal_contract import ROUTE_TEMPORAL_ROLES
+    result.append(Constraint("temporal_role", e.get("requested_temporal_role"),
+                             ROUTE_TEMPORAL_ROLES[source], "fixed", route))
     # Record fixed filters from the authoritative registry, not invented group IDs.
     for fn in route:
         if fn not in CAPABILITIES:
@@ -421,6 +427,10 @@ def assert_plan_bindings(plan, contract, *, resolved=False):
         _stop(R.UNCONSUMED_REQUEST_CONSTRAINT, "Plan intent or evidence source differs from the contract.")
     from ai.attribution_contract import route_basis, validate_requested_basis
     validate_requested_basis(plan.question.raw_text, next((c.requested for c in contract.constraints if c.name == "measure_basis"), None))
+    from ai.temporal_contract import ROUTE_TEMPORAL_ROLES, validate_requested_time
+    validate_requested_time(plan.question.raw_text, next((c.requested for c in contract.constraints if c.name == "temporal_role"), None), contract.source)
+    if contract.value("temporal_role") != ROUTE_TEMPORAL_ROLES[contract.source]:
+        _stop(R.TEMPORAL_CONSTRAINT_UNSUPPORTED, "The plan time role differs from the registered route.")
     expected_basis = route_basis(contract.intent, contract.source)
     if contract.value("measure_basis") != expected_basis or plan.resolved_context.get("measure_basis") != expected_basis:
         _stop(R.MEASURE_CONSTRAINT_UNSUPPORTED, "The plan measure basis differs from the certified route.")

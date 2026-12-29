@@ -69,6 +69,8 @@ def build_analysis_plan(
     from ai.constraint_contract import ConstraintViolation
     try:
         validate_requested_basis(classified.question.raw_text, classified.extracted_entities.get("requested_attribution"))
+        from ai.temporal_contract import validate_requested_time
+        validate_requested_time(classified.question.raw_text, classified.extracted_entities.get("requested_temporal_role"), classified.extracted_entities.get("evidence_domain"))
     except ConstraintViolation as exc:
         return AnalysisPlan(classified.question, classified.intent, [],
                             unresolved_items=[str(exc)], resolved_context={"failure_reason": exc.reason})

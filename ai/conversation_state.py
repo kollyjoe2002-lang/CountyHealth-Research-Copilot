@@ -245,9 +245,16 @@ class TurnParser:
             parsed_delta = True
             delta = self.parser.parse(question)
             for field in ('cause_name','county_name','year','start_year','end_year','evidence_domain',
-                          'geographic_scope','direction','demographic_dimension','requested_attribution'):
+                          'geographic_scope','direction','demographic_dimension','requested_attribution',
+                          'requested_temporal_role'):
                 value = getattr(delta, field)
                 if value is not None:
+                    if field == 'requested_temporal_role':
+                        from ai.temporal_contract import blocked_role
+                        # Unsupported time roles cannot be erased by a follow-up
+                        # or confirmation. Start a new complete question instead.
+                        if blocked_role(self.prior.requested_temporal_role):
+                            continue
                     updates[field] = value
             if delta.demographic_groups:
                 updates['demographic_groups'] = list(delta.demographic_groups)
