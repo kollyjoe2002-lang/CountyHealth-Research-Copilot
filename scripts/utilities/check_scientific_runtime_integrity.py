@@ -314,7 +314,7 @@ class ScientificChecks(unittest.TestCase):
         # Use the original semantic response, including rejected literal scope,
         # rather than calling the model again to diagnose a different response.
         with patch.object(matrix, "OpenAISemanticParser") as factory, \
-             patch.object(matrix, "answer_research_question") as answer:
+             patch.object(matrix, "run_research_assistant") as answer:
             factory.return_value.parse.return_value = req
             def fail(text, *, semantic_parser):
                 self.assertIs(semantic_parser.parse(ResearchQuestion(text)), req)
