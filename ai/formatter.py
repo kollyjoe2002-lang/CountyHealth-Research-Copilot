@@ -251,7 +251,7 @@ def _format_top_causes(
             "Cause": display[
                 "cause_name"
             ].astype(str),
-            "YLL Rate": display[
+            "IHME YLL rate (source scale)": display[
                 "yll_rate"
             ].map(_format_decimal),
             "Lower": display[
@@ -306,10 +306,10 @@ def _format_long_term_change(
             "Cause": display[
                 "cause_name"
             ].astype(str),
-            "2000 Rate": display[
+            "2000 IHME YLL rate": display[
                 "yll_rate_2000"
             ].map(_format_decimal),
-            "2019 Rate": display[
+            "2019 IHME YLL rate": display[
                 "yll_rate_2019"
             ].map(_format_decimal),
             "Absolute Change": display[
@@ -358,8 +358,8 @@ def _format_county_ranking(
 
     formatted = pd.DataFrame(
         {
-            "Rank": display[
-                "national_display_order"
+            ("Competition rank" if "national_county_rank" in display else "Display order (not rank)"): display[
+                "national_county_rank" if "national_county_rank" in display else "national_display_order"
             ].map(_format_integer),
             "County": display[
                 "location_name"
@@ -367,7 +367,7 @@ def _format_county_ranking(
             "FIPS": display[
                 "fips"
             ].map(_format_fips),
-            "YLL Rate": display[
+            "IHME YLL rate (source scale)": display[
                 "yll_rate"
             ].map(_format_decimal),
             "Lower": display[
@@ -418,7 +418,7 @@ def _format_cause_trend(
            "Year": display[
                "year"
             ].map(_format_year),
-            "YLL Rate": display[
+            "IHME YLL rate (source scale)": display[
                 "yll_rate"
             ].map(_format_decimal),
             "Lower": display[
@@ -487,10 +487,10 @@ def _format_disparity_ranking(
             "FIPS": display[
                 "fips"
             ].map(_format_fips),
-            f"{group_a_name} Rate": display[
+            f"{group_a_name} IHME YLL rate": display[
                 "group_a_value"
             ].map(_format_decimal),
-            f"{group_b_name} Rate": display[
+            f"{group_b_name} IHME YLL rate": display[
                 "group_b_value"
             ].map(_format_decimal),
             "Signed Gap": display[
@@ -685,11 +685,11 @@ def table_caption(
         "get_long_term_change":
             "Long-Term Cause Change, 2000–2019",
         "get_county_ranking":
-            "National County Ranking",
+            "Warehouse county-record ranking",
         "get_cause_trend":
-            "Annual Disease-Burden Trend",
+            "Annual reported IHME YLL rate",
         "filter_dataframe":
-            "Requested-Period Disease-Burden Trend",
+            "Requested-period reported IHME YLL rate",
         "get_county_disparity_ranking":
             "County Demographic Disparity Ranking",
     }

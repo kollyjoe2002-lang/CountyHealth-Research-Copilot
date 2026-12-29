@@ -675,18 +675,18 @@ def _interpret_ranking(
 
     return [
         (
-            f"The ranking included {len(ranking):,} current counties."
+            f"The ranking included {len(ranking):,} returned county records."
         ),
         (
-            f"{top['location_name']} ranked first nationally, with a "
-            f"YLL rate of {_format_number(top['yll_rate'])}."
+            f"{top['location_name']} had a highest returned rate, "
+            f"{_format_number(top['yll_rate'])} on the IHME YLL source scale (ties possible)."
         ),
         (
-            f"{bottom['location_name']} ranked last nationally, with a "
-            f"YLL rate of {_format_number(bottom['yll_rate'])}."
+            f"{bottom['location_name']} had a lowest returned rate, "
+            f"{_format_number(bottom['yll_rate'])} on the IHME YLL source scale (ties possible)."
         ),
         (
-            f"The national range was "
+            f"The returned county-record range was "
             f"{_format_number(national_range)} "
             "YLL-rate units."
         ),
@@ -1132,8 +1132,8 @@ def _interpret_county_cause_snapshot(
         findings.append(
             f"{location_name} ranked "
             f"{int(national_rank):,} of "
-            f"{int(counties_with_estimate):,} counties "
-            f"nationally by the reported IHME YLL rate for {cause_name}."
+            f"{int(counties_with_estimate):,} county records "
+            f"in the warehouse national ranking by the reported IHME YLL rate for {cause_name}."
         )
 
     if burden_percentile is not None:
@@ -1995,13 +1995,13 @@ def build_evidence_claims(
             if "ranking included" in lowered:
                 claim_id = "ranking.county_count"
 
-            elif "ranked first nationally" in lowered:
+            elif "highest returned rate" in lowered:
                 claim_id = "ranking.highest"
 
-            elif "ranked last nationally" in lowered:
+            elif "lowest returned rate" in lowered:
                 claim_id = "ranking.lowest"
 
-            elif "national range" in lowered:
+            elif "returned county-record range" in lowered:
                 claim_id = "ranking.range"
 
             else:
@@ -2049,7 +2049,7 @@ def build_evidence_claims(
 
                 elif (
                     "ranked" in lowered
-                    and "nationally" in lowered
+                    and "warehouse national ranking" in lowered
                 ):
                     claim_id = "snapshot.national_rank"
 

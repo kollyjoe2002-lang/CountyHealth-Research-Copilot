@@ -38,7 +38,9 @@ st.write(
     """
 )
 
-st.caption("IHME YLL attribution, rate unit scale and dataset version remain unknown pending source/import provenance. No risk-specific attribution is asserted.")
+from ai.scientific_provenance import IHME_PROVENANCE
+from ai.scientific_presentation import ihme_csv
+st.caption(IHME_PROVENANCE)
 
 st.divider()
 
@@ -442,13 +444,9 @@ trend_download = trend_data[
     ]
 ].copy()
 
-trend_csv = trend_download.to_csv(
-    index=False
-).encode("utf-8")
+trend_csv = ihme_csv(trend_download)
 
-comparison_csv = comparison.to_csv(
-    index=False
-).encode("utf-8")
+comparison_csv = ihme_csv(comparison)
 
 safe_cause_name = (
     selected_cause_name.lower()

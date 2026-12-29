@@ -535,7 +535,7 @@ def _figure_caption(
             "Annual Reported IHME YLL Rate"
         ),
         "county_ranking": (
-            "Highest County YLL Rates"
+            "Highest returned county-record YLL rates (up to 10)"
         ),
         "demographic_disparity": (
             "Largest County Demographic Disparities"
@@ -844,6 +844,11 @@ def build_docx_document(
             document.add_paragraph(
                 item_note
             )
+
+        from ai.scientific_presentation import item_notes
+        for note in item_notes(item):
+            document.add_paragraph(note)
+
 
         if (
             include_evidence_tables

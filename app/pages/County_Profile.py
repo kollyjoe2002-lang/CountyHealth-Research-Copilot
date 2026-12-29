@@ -35,6 +35,10 @@ st.set_page_config(
 
 st.title("📍 County Profile")
 st.caption(COUNTY_RECORD_WARNING)
+from ai.scientific_provenance import IHME_PROVENANCE
+from ai.scientific_presentation import BMI_SCOPE, ihme_csv
+st.caption(IHME_PROVENANCE)
+st.caption(BMI_SCOPE)
 
 st.write(
     """
@@ -317,9 +321,7 @@ else:
         },
     )
 
-    leading_causes_csv = leading_causes.to_csv(
-        index=False
-    ).encode("utf-8")
+    leading_causes_csv = ihme_csv(leading_causes)
 
     st.download_button(
         label="Download leading causes as CSV",
@@ -540,9 +542,7 @@ else:
                     delta=f"{absolute_change:+.1f} YLL rate",
                 )
 
-        trend_csv = trend_chart_data.to_csv(
-            index=False
-        ).encode("utf-8")
+        trend_csv = ihme_csv(trend_chart_data)
 
         safe_cause_name = (
             selected_cause_name.lower()
@@ -718,9 +718,7 @@ else:
                 },
             )
 
-    long_term_csv = long_term.to_csv(
-        index=False
-    ).encode("utf-8")
+    long_term_csv = ihme_csv(long_term)
 
     st.download_button(
         label="Download long-term change data as CSV",

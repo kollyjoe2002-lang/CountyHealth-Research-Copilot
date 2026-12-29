@@ -56,7 +56,9 @@ st.set_page_config(
 from ai.scientific_safety import COUNTY_RECORD_WARNING
 st.title("Disparity Finder")
 st.caption(COUNTY_RECORD_WARNING)
-st.caption("IHME attribution, rate unit scale and dataset version remain unknown pending source/import provenance.")
+from ai.scientific_provenance import IHME_PROVENANCE
+from ai.scientific_presentation import ihme_csv, projected_interval_issue
+st.caption(IHME_PROVENANCE)
 
 st.caption(
     "Compare county-level demographic differences in "
@@ -234,7 +236,7 @@ def extract_selected_map_fips(
 
 @st.cache_data(show_spinner=False)
 def dataframe_to_csv(dataframe: pd.DataFrame) -> bytes:
-    return dataframe.to_csv(index=False).encode("utf-8")
+    return ihme_csv(dataframe)
 
 
 @st.cache_data(show_spinner=False)
@@ -637,6 +639,13 @@ if ranking.empty:
 
     st.stop()
 
+
+for group in ("a", "b"):
+    issue = projected_interval_issue(ranking,
+        (f"group_{group}_value", f"group_{group}_lower", f"group_{group}_upper"))
+    if issue:
+        st.warning(issue)
+        st.stop()
 
 ranking = prepare_ranking_dataframe(ranking)
 stored_clicked_fips = st.session_state.get(
@@ -1436,6 +1445,15 @@ except Exception as exc:
     trend = pd.DataFrame()
 
 
+for group in ("a", "b"):
+    issue = projected_interval_issue(trend,
+        (f"group_{group}_value", f"group_{group}_lower", f"group_{group}_upper"))
+    if issue:
+        st.warning(issue)
+        # Withhold the entire dependent trend, not individual signed rows.
+        trend = pd.DataFrame()
+        break
+
 if trend.empty:
     st.info(
         "No complete annual comparison was available "
@@ -1783,6 +1801,6 @@ population.
 
 This page provides descriptive disparity estimates. It does not establish
 causation, statistical significance, or the causes of observed differences.
-Confidence intervals should be considered when interpreting county estimates.
+Source-reported uncertainty intervals should be considered when interpreting county estimates.
 """
     )

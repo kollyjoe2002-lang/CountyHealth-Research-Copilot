@@ -115,9 +115,30 @@ def review_observations(item):
     """Return deterministic strings, not estimates or execution authorization."""
     fn, df, p = item.source_function, item.data, item.parameters
     if fn == "get_county_cause_record":
-        return _snapshot(df)
+        result = _snapshot(df)
+        from ai.scientific_presentation import ranking_metadata, projected_interval_issue
+        issue = projected_interval_issue(df, ("yll_rate", "lower", "upper"))
+        if issue:
+            _stop(issue)
+        try:
+            result.update(ranking_metadata(df, snapshot=True))
+        except ValueError as exc:
+            _stop(str(exc))
+        return result
     if fn == "get_top_causes":
         issue = yll_interval_issue(df)
+        if issue:
+            _stop(issue)
+    from ai.scientific_presentation import projected_interval_issue
+    triplets = {
+        "get_cause_trend": (("yll_rate", "lower", "upper"),),
+        "get_county_ranking": (("yll_rate", "lower", "upper"),),
+        "get_county_disparity_ranking": tuple((f"group_{g}_value", f"group_{g}_lower", f"group_{g}_upper") for g in ("a", "b")),
+        "get_places_ihme_county_trend_context": (("ihme_yll_rate", "ihme_lower", "ihme_upper"),),
+        "get_places_ihme_demographic_disparity_context": tuple((f"group_{g}_yll_rate", f"group_{g}_yll_lower", f"group_{g}_yll_upper") for g in ("a", "b")),
+    }
+    for columns in triplets.get(fn, ()):
+        issue = projected_interval_issue(df, columns)
         if issue:
             _stop(issue)
     status = {"source_lineage": "not projected; scientific identity unverified"}
@@ -133,7 +154,13 @@ def review_observations(item):
                 "get_places_ihme_demographic_disparity_context", "get_places_ihme_rurality_comparison"}:
         status.update(source_coverage="returned eligible observations only; geographic universe not certified")
         status["geographic_independence"] = COUNTY_RECORD_WARNING
-        if "counties_with_estimate" in df:
+        if fn == "get_county_ranking":
+            from ai.scientific_presentation import ranking_metadata
+            try:
+                status.update(ranking_metadata(df))
+            except ValueError as exc:
+                _stop(str(exc))
+        elif "counties_with_estimate" in df:
             counts = df.counties_with_estimate.dropna().unique()
             status["warehouse_rank_denominator"] = (str(counts[0]) if len(counts) == 1
                                                     else "inconsistent or absent")

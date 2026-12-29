@@ -437,6 +437,10 @@ def display_evidence() -> None:
                 st.warning(item.withheld.reason)
                 continue
 
+            from ai.scientific_presentation import item_notes
+            for note in item_notes(item):
+                st.caption(note)
+
             if item.interpretation_note and narrative_is_safe(item.interpretation_note):
                 st.write(
                     f"**Purpose:** "

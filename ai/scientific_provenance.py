@@ -2,11 +2,9 @@
 from __future__ import annotations
 import re
 
-IHME_PROVENANCE = (
-    "IHME reported YLL rates: risk attribution, rate-unit scale and source release identity "
-    "remain unverified. Values are on the source-reported scale; do not infer a rate denominator "
-    "or a specific risk-factor contribution."
-)
+from ai.scientific_presentation import STUDY_SCOPE, MEASURE_SCOPE, SAMPLE_SCOPE
+
+IHME_PROVENANCE = " ".join((STUDY_SCOPE, MEASURE_SCOPE, SAMPLE_SCOPE))
 PLACES_HISTORY = (
     "CDC PLACES estimates for different measurement years are presented as separate observations. "
     "Release and measurement years are distinct; carry-forward values are not independent "

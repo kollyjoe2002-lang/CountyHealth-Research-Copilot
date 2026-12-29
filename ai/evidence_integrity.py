@@ -296,6 +296,12 @@ def issue_receipt(plan, bundle):
     from ai.attribution_contract import basis_label
     executed = [("Operation", operation), ("Source", c.source), ("Period", period),
                 ("Route methodology (not result certification)", basis_label(c.value("measure_basis")))]
+    if c.source in ("IHME", "PLACES_IHME"):
+        from ai.scientific_presentation import VERSION, SAMPLE_SCOPE, AUDIT_CANDIDATE, AUDIT_SHA256
+        executed.extend((("Scientific presentation contract", VERSION),
+                         ("Historical sampled qualification (not current result certification)", SAMPLE_SCOPE),
+                         ("Historical audit candidate", AUDIT_CANDIDATE),
+                         ("Historical audit report SHA256", AUDIT_SHA256)))
     if is_partial(bundle): executed.append(("Completeness", "PARTIAL"))
     for id_name, label in (("county","County FIPS"), ("cause","Cause ID"), ("measure","Measure ID"),
                            ("group_a","Group A ID"), ("group_b","Group B ID")):

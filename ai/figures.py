@@ -219,7 +219,7 @@ def _build_trend_figure(
     )
 
     axis.set_ylabel(
-        "YLL Rate"
+        "Reported IHME YLL rate (source scale)"
     )
 
     axis.grid(
@@ -296,11 +296,11 @@ def _build_ranking_figure(
     )
 
     axis.set_title(
-        "Highest County YLL Rates"
+        "Highest returned county-record YLL rates (up to 10)"
     )
 
     axis.set_xlabel(
-        "YLL Rate"
+        "Reported IHME YLL rate (source scale)"
     )
 
     axis.set_ylabel(
@@ -492,7 +492,7 @@ def _build_county_profile_figure(
     )
 
     axis.set_xlabel(
-        "YLL Rate"
+        "Reported IHME YLL rate (source scale)"
     )
 
     axis.set_ylabel(
@@ -548,9 +548,14 @@ def build_evidence_figure(
     figure = builder(bundle)
     from ai.scientific_provenance import includes_ihme
     if includes_ihme(bundle.context):
-        figure.text(0.5, 0.01, "IHME reported scale; risk attribution and rate-unit scale unverified.",
-                    ha="center", va="bottom", fontsize=8)
-        figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.15))
+        from ai.scientific_presentation import FIGURE_SCOPE, rank_note
+        note = FIGURE_SCOPE
+        if bundle.intent == AnalysisIntent.COUNTY_RANKING:
+            import textwrap
+            rank = _find_dataframe(bundle, "get_county_ranking")
+            note += "\n" + textwrap.fill(rank_note(rank), width=100)
+        figure.text(0.5, 0.01, note, ha="center", va="bottom", fontsize=8)
+        figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.26 if bundle.intent == AnalysisIntent.COUNTY_RANKING else 0.15))
     if bundle.receipt is not None:
         from matplotlib.text import Text
         from ai.multidimensional_evidence import validate_language

@@ -18,10 +18,9 @@ ROUTE_BASES = {
     "PLACES_IHME": "places_prevalence_and_ihme_yll_attribution_unverified",
 }
 PROFILE_BASIS = "ihme_bmi_indicators_and_yll_attribution_unverified"
-IHME_SCOPE = (
-    "Reviewed IHME study target: YLLs from non-optimal BMI, not total disease YLLs. "
-    "Warehouse attribution and rate-unit scale remain unverified."
-)
+from ai.scientific_presentation import STUDY_SCOPE, MEASURE_SCOPE
+
+IHME_SCOPE = STUDY_SCOPE + " " + MEASURE_SCOPE
 _ROUTE_LABELS = {
     ROUTE_BASES["IHME"]: IHME_SCOPE,
     ROUTE_BASES["PLACES"]: "CDC PLACES prevalence (not YLL burden).",

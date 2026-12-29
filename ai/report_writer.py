@@ -271,6 +271,11 @@ def _limitations(
     from ai.scientific_provenance import IHME_PROVENANCE, PLACES_HISTORY, includes_ihme, includes_places
     if includes_ihme(bundle.context):
         limitations.append(IHME_PROVENANCE)
+    from ai.scientific_presentation import item_notes, STUDY_SCOPE, MEASURE_SCOPE
+    for item in bundle.items:
+        for note in item_notes(item):
+            if note not in (STUDY_SCOPE, MEASURE_SCOPE) and note not in limitations:
+                limitations.append(note)
     if includes_places(bundle.context) and bundle.intent == AnalysisIntent.TREND_COMPARISON:
         limitations.append(PLACES_HISTORY)
 
