@@ -9,7 +9,7 @@ import re
 
 
 from ai.constraint_contract import ConstraintViolation
-from ai.scientific_safety import yll_interval_issue, COUNTY_RECORD_WARNING
+from ai.scientific_safety import yll_interval_issue, COUNTY_RECORD_WARNING, INTERVAL_WARNING
 from ai.conversation_contracts import FailureReason as R
 from ai.coverage_contract import (
     CountyCell, CountyKey, CountyScope, CoverageError, CoverageStatus,
@@ -134,10 +134,17 @@ def review_observations(item):
         "get_cause_trend": (("yll_rate", "lower", "upper"),),
         "get_county_ranking": (("yll_rate", "lower", "upper"),),
         "get_county_disparity_ranking": tuple((f"group_{g}_value", f"group_{g}_lower", f"group_{g}_upper") for g in ("a", "b")),
-        "get_places_ihme_county_trend_context": (("ihme_yll_rate", "ihme_lower", "ihme_upper"),),
+        "get_places_ihme_county_trend_context": (("ihme_yll_rate", "ihme_yll_lower", "ihme_yll_upper"),),
         "get_places_ihme_demographic_disparity_context": tuple((f"group_{g}_yll_rate", f"group_{g}_yll_lower", f"group_{g}_yll_upper") for g in ("a", "b")),
     }
     for columns in triplets.get(fn, ()):
+        # The mixed-source trend API always projects the entire IHME triple.
+        # Do not treat a missing/renamed projection as an interval-free route.
+        # Empty evidence is rejected by the execution identity verifier.
+        if fn == "get_places_ihme_county_trend_context" and not df.empty:
+            if (not set(columns) <= set(df) or df.columns.duplicated().any()
+                    or {"ihme_lower", "ihme_upper"}.intersection(df.columns)):
+                _stop(INTERVAL_WARNING)
         issue = projected_interval_issue(df, columns)
         if issue:
             _stop(issue)

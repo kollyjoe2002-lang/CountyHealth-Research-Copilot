@@ -56,7 +56,8 @@ def frames(fn, params):
     if fn == "get_places_county_measure_trend": d.update(measurement_year=2019,carry_forward=False)
     if fn == "get_places_ihme_county_trend_context":
         d.update(analysis_year=2019,places_available=True,ihme_available=True,same_year_overlap=True,
-                 places_age_adjusted_prevalence=4.0,ihme_yll_rate=12.0)
+                 places_age_adjusted_prevalence=4.0,ihme_yll_rate=12.0,
+                 ihme_yll_lower=11.0,ihme_yll_upper=13.0)
     if fn == "get_places_ihme_demographic_disparity_context": d["ihme_dimension"] = params["dimension"]
     if fn == "get_places_ihme_rurality_comparison": d.update(rurality_group="Metro",rucc_source_year=2023)
     for col in ("value","yll_rate","yll_rate_2000","yll_rate_2019","age_adjusted_prevalence","group_a_value",

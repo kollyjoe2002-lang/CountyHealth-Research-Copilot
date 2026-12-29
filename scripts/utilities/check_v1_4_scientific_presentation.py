@@ -167,12 +167,88 @@ class Presentation(unittest.TestCase):
         from ai.constraint_contract import ConstraintViolation
         for fn, columns in (
             ("get_county_disparity_ranking",("group_a_value","group_a_lower","group_a_upper")),
-            ("get_places_ihme_county_trend_context",("ihme_yll_rate","ihme_lower","ihme_upper")),
+            ("get_places_ihme_county_trend_context",("ihme_yll_rate","ihme_yll_lower","ihme_yll_upper")),
             ("get_places_ihme_demographic_disparity_context",("group_a_yll_rate","group_a_yll_lower","group_a_yll_upper")),
         ):
             with self.subTest(fn=fn), self.assertRaises(ConstraintViolation):
                 review_observations(SimpleNamespace(source_function=fn, parameters={},
                     data=pd.DataFrame([dict(zip(columns,(1.,-1.,2.)))])))
+
+
+    def test_cross_source_projection_contract(self):
+        from ai.scientific_integration import review_observations
+        from ai.constraint_contract import ConstraintViolation
+        from ai.scientific_safety import INTERVAL_WARNING
+        columns = ("ihme_yll_rate", "ihme_yll_lower", "ihme_yll_upper")
+        valid = pd.DataFrame([(12., 11., 13.), (None, None, None)], columns=columns)
+        def review(frame):
+            return review_observations(SimpleNamespace(
+                source_function="get_places_ihme_county_trend_context",
+                parameters={}, data=frame))
+        before = valid.copy(deep=True)
+        self.assertIn("comparability not certified", review(valid)["source_coverage"])
+        pd.testing.assert_frame_equal(valid, before)
+        invalid = [
+            valid.assign(ihme_yll_lower=-1.),
+            valid.assign(ihme_yll_upper=1.),
+            valid.assign(ihme_yll_lower=float("nan")),
+            valid.assign(ihme_yll_lower=float("inf")),
+            valid.assign(ihme_yll_lower="11"),
+            valid.assign(ihme_yll_lower=True),
+            valid.drop(columns="ihme_yll_upper"),
+            valid.drop(columns=["ihme_yll_lower", "ihme_yll_upper"]),
+            valid.rename(columns={"ihme_yll_lower": "ihme_lower", "ihme_yll_upper": "ihme_upper"}),
+            pd.concat([valid, valid[["ihme_yll_lower"]]], axis=1),
+            valid.assign(ihme_lower=-1.),
+        ]
+        for frame in invalid:
+            with self.subTest(frame=frame):
+                with self.assertRaises(ConstraintViolation) as cm:
+                    review(frame)
+                self.assertIn(INTERVAL_WARNING, str(cm.exception))
+
+    def test_actual_cross_source_route_requires_valid_intervals_before_receipt(self):
+        # The real data-access merge/rename and executor are under test.
+        # Only the two upstream source query results are synthetic.
+        from app import data_access
+        from ai.executor import execute_plan
+        from ai.evidence_integrity import verify_receipt
+        from ai.constraint_contract import ConstraintViolation
+        from ai.scientific_safety import INTERVAL_WARNING
+        from scripts.utilities.check_evidence_integrity import CASES, resolved
+        places = pd.DataFrame([dict(measurement_year=2019, fips="55079",
+            geography_name="Milwaukee", measure_id="STROKE", measure_name="Stroke",
+            unit="%", release_year=2020, age_adjusted_prevalence=4.,
+            age_adjusted_ci_lower=3., age_adjusted_ci_upper=5., carry_forward=False)])
+        ihme = pd.DataFrame([dict(year=2018, fips="55079", cause_id=494,
+            cause_name="Stroke", yll_rate=12., lower=11., upper=13.,
+            national_county_rank=1, burden_percentile=99.)])
+        fn = data_access.get_places_ihme_county_trend_context.__wrapped__
+        def execute(source):
+            plan = resolved(CASES[4])
+            with patch.object(data_access, "get_places_county_measure_trend", return_value=places), \
+                 patch.object(data_access, "get_cause_trend", return_value=source), \
+                 patch.dict("ai.executor.APPROVED_FUNCTIONS",
+                            {"get_places_ihme_county_trend_context": fn}):
+                bundle = execute_plan(plan)
+            verify_receipt(bundle, plan, required=True)
+            return bundle
+        valid = execute(ihme)
+        frame = valid.items[0].data
+        self.assertEqual(frame.analysis_year.tolist(), [2018, 2019])
+        self.assertEqual(frame.ihme_available.tolist(), [True, False])
+        self.assertEqual(frame.loc[0, ["ihme_yll_rate", "ihme_yll_lower", "ihme_yll_upper"]].tolist(),
+                         [12., 11., 13.])
+        self.assertTrue(frame.loc[1, ["ihme_yll_rate", "ihme_yll_lower", "ihme_yll_upper"]].isna().all())
+        for source in (ihme.assign(lower=-1.), ihme.assign(lower=None),
+                       ihme.assign(upper=1.), ihme.assign(lower=float("inf")),
+                       ihme.assign(lower="11")):
+            before = source.copy(deep=True)
+            with self.subTest(source=source):
+                with self.assertRaises(ConstraintViolation) as cm:
+                    execute(source)
+                self.assertIn(INTERVAL_WARNING, str(cm.exception))
+                pd.testing.assert_frame_equal(source, before)
 
 
 if __name__ == "__main__":
