@@ -5,6 +5,7 @@ import streamlit as st
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+APP_VERSION = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -126,7 +127,7 @@ def main() -> None:
     st.divider()
 
     st.caption(
-        "EpiCounty V1.2 ? DuckDB ? Streamlit ? IHME ? CDC PLACES ? USDA RUCC"
+        f"EpiCounty V{APP_VERSION} · DuckDB · Streamlit · IHME · CDC PLACES · USDA RUCC"
     )
 
 if __name__ == "__main__":
