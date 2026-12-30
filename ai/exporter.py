@@ -21,6 +21,7 @@ from ai.figures import (
     FigureGenerationError,
     export_evidence_figure_png,
 )
+from ai.citation_metadata import CITATION_HEADING, CITATION_SCOPE, current_citation
 from ai.models import AnalysisIntent, ResearchReport
 from ai.report_writer import report_to_markdown
 
@@ -924,6 +925,12 @@ def build_docx_document(
     document.add_paragraph(
         _data_source_note(report)
     )
+
+    archive = current_citation()
+    if archive is not None:
+        document.add_heading(CITATION_HEADING, level=1)
+        document.add_paragraph(archive.apa)
+        document.add_paragraph(CITATION_SCOPE)
 
     return document
 

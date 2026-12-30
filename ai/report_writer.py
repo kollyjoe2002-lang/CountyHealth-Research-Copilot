@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ai.evidence import interpret_evidence
+from ai.citation_metadata import documentation_citation_markdown
 from ai.models import (
     AnalysisIntent,
     EvidenceBundle,
@@ -417,4 +418,4 @@ def report_to_markdown(
 This report was generated from validated CountyHealth Research Copilot
 analytics. The underlying evidence bundle contains the source function,
 parameters, and returned analytical dataset for each finding.
-"""
+""" + documentation_citation_markdown()

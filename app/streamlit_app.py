@@ -23,6 +23,7 @@ def main() -> None:
     st.title("EpiCounty")
     from ai.runtime_integrity import validate_configuration, RuntimeConfigurationError
     from ai.scientific_provenance import IHME_PROVENANCE
+    from ai.citation_metadata import CITATION_HEADING, CITATION_SCOPE, current_citation
     st.caption(IHME_PROVENANCE)
     try:
         validate_configuration()
@@ -123,6 +124,23 @@ def main() -> None:
         - **Beta Health**
         """
     )
+
+    st.divider()
+
+    st.subheader(CITATION_HEADING)
+    archive = current_citation()
+    if archive is not None:
+        st.link_button(f"DOI: {archive.doi}", archive.url)
+        st.caption(f"Zenodo documentation archive · Version {archive.version} · {archive.license}")
+        formats = archive.formats()
+        style = st.radio(
+            "Citation format", list(formats), horizontal=True,
+            key="epicounty_citation_format",
+        )
+        st.code(formats[style], language="bibtex" if style == "BibTeX" else None)
+        st.caption(CITATION_SCOPE)
+    else:
+        st.caption("No documentation archive citation is registered for this version.")
 
     st.divider()
 

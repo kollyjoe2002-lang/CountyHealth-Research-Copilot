@@ -16,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 
+from ai.citation_metadata import CITATION_HEADING, CITATION_SCOPE, current_citation
 from ai.exporter import (
     ReportExportError,
     _data_source_note,
@@ -551,6 +552,12 @@ def display_report() -> None:
         "The execution plan, source functions, parameters, "
         "and evidence tables are available below."
     )
+
+    archive = current_citation()
+    if archive is not None:
+        st.markdown(f"## {CITATION_HEADING}")
+        st.markdown(archive.apa)
+        st.caption(CITATION_SCOPE)
 
 
 def display_ai_interpretation() -> None:

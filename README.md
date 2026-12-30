@@ -24,7 +24,19 @@ The system is designed around an evidence-first principle:
 
 ---
 
-## V1.3 development candidate
+## Cite EpiCounty V1.4.1
+
+[DOI: 10.5281/zenodo.25771459](https://doi.org/10.5281/zenodo.25771459)
+
+Folami, K. O. (2026). *EpiCounty: County-Level Public Health Research and Analytics Platform - Version 1.4.1 Documentation Archive*. Zenodo. https://doi.org/10.5281/zenodo.25771459
+
+The Zenodo DOI identifies the V1.4.1 documentation archive (CC BY 4.0),
+not the underlying data or a source-code archive. Cite original data sources
+separately. The archive citation does not certify scientific results or
+change the existing scientific and governance restrictions. See
+[CITATION.cff](CITATION.cff) for citation metadata.
+
+## V1.3 development candidate (historical)
 
 V1.3 is **not production release ready** until the actual development warehouse
 and live-model regression gates pass. Sex × age, sex × rurality and age × rurality

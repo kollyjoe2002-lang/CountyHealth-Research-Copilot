@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use EpiCounty, cite the version-specific documentation archive below and cite the original data sources separately."
+title: "EpiCounty: County-Level Public Health Research and Analytics Platform"
+type: software
+authors:
+  - family-names: Folami
+    given-names: Kolade Oluwatoyin
+    orcid: "https://orcid.org/0009-0007-2305-3390"
+version: "1.4.1"
+repository-code: "https://github.com/kollyjoe2002-lang/CountyHealth-Research-Copilot"
+url: "https://epicounty.us"
+preferred-citation:
+  type: report
+  title: "EpiCounty: County-Level Public Health Research and Analytics Platform - Version 1.4.1 Documentation Archive"
+  authors:
+    - family-names: Folami
+      given-names: Kolade Oluwatoyin
+      orcid: "https://orcid.org/0009-0007-2305-3390"
+  year: 2026
+  doi: "10.5281/zenodo.25771459"
+  url: "https://doi.org/10.5281/zenodo.25771459"
+  publisher:
+    name: Zenodo
