@@ -49,21 +49,40 @@ class CitationMetadata(unittest.TestCase):
                 self.assertEqual(citation.documentation_citation_markdown(), "")
 
     def test_repository_citation_metadata(self):
-        import yaml
+        # The CFF is a fixed, version-bound repository document. Verify its
+        # complete canonical YAML text against metadata, without requiring a
+        # YAML parser in the pinned application runtime.
         archive = citation.current_citation()
-        cff = yaml.safe_load((ROOT / "CITATION.cff").read_text(encoding="utf-8"))
-        self.assertEqual(cff["cff-version"], "1.2.0")
-        self.assertEqual(cff["version"], archive.version)
-        preferred = cff["preferred-citation"]
-        self.assertEqual(preferred["type"], "report")
-        self.assertEqual(preferred["title"], archive.title)
-        self.assertEqual(preferred["doi"], archive.doi)
-        self.assertEqual(preferred["url"], archive.url)
-        self.assertEqual(preferred["year"], int(archive.year))
-        self.assertEqual(preferred["publisher"]["name"], archive.publisher)
-        self.assertEqual(preferred["authors"][0]["orcid"], "https://orcid.org/" + archive.orcid)
-        self.assertNotIn("doi", cff)
-        self.assertNotIn("license", cff)
+        given, family = archive.author_names
+        expected = "\n".join([
+            "cff-version: 1.2.0",
+            'message: "If you use EpiCounty, cite the version-specific documentation archive below and cite the original data sources separately."',
+            'title: "EpiCounty: County-Level Public Health Research and Analytics Platform"',
+            "type: software",
+            "authors:",
+            f"  - family-names: {family}",
+            f"    given-names: {given}",
+            f'    orcid: "https://orcid.org/{archive.orcid}"',
+            f'version: "{archive.version}"',
+            'repository-code: "https://github.com/kollyjoe2002-lang/CountyHealth-Research-Copilot"',
+            'url: "https://epicounty.us"',
+            "preferred-citation:",
+            "  type: report",
+            f'  title: "{archive.title}"',
+            "  authors:",
+            f"    - family-names: {family}",
+            f"      given-names: {given}",
+            f'      orcid: "https://orcid.org/{archive.orcid}"',
+            f"  year: {archive.year}",
+            f'  doi: "{archive.doi}"',
+            f'  url: "{archive.url}"',
+            "  publisher:",
+            f"    name: {archive.publisher}",
+            "",
+        ])
+        self.assertEqual(
+            (ROOT / "CITATION.cff").read_text(encoding="utf-8"), expected
+        )
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(archive.title, readme)
         self.assertIn(archive.url, readme)
